@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.17.4 - 2026-11-30
+
+- Fixes the GUI not starting in virtual machines whose virtual GPU has no
+  usable 3D acceleration (for example `qxl` under GNOME Boxes/SPICE). GTK4
+  tried Vulkan/Zink and EGL first, printed Mesa warnings, and the window never
+  appeared.
+- Detects the absence of a usable DRM driver or render node before starting
+  GTK, and falls back to the Cairo renderer automatically. It also probes
+  OpenGL at runtime for virtual GPUs that expose a render node but cannot
+  create a context.
+- Keeps hardware acceleration on machines with a real GPU and respects an
+  explicit `GSK_RENDERER` chosen by the user.
+- Documents the automatic fallback and the `GSK_RENDERER` override in the
+  README.
+
 ## 1.17.3 - 2026-11-27
 
 - Includes the three **External rules** switches (`steam-devices`,

@@ -31,6 +31,11 @@ class Application(Adw.Application):
 
     def do_startup(self) -> None:  # noqa: N802 (API de GObject)
         Adw.Application.do_startup(self)
+        # Con el display ya abierto se puede comprobar OpenGL real; si falla,
+        # se usa Cairo antes de crear la primera ventana.
+        from .renderer import check_gl_and_fall_back
+
+        check_gl_and_fall_back(Gdk.Display.get_default())
         self._install_css()
         self._add_actions()
 

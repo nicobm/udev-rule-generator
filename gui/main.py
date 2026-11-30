@@ -49,6 +49,11 @@ def main(argv=None) -> int:
         )
         return 1
 
+    from gui.renderer import select_software_renderer
+
+    # Debe ejecutarse antes de que GTK cree su primer renderizador.
+    select_software_renderer()
+
     from gui.application import Application
 
     application = Application()

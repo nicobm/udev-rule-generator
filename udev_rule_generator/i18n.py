@@ -890,6 +890,11 @@ _EN.update(
             "  sudo dnf install python3-gobject gtk4 libadwaita\n\n"
             "Details: {error}"
         ),
+        "No se detectó aceleración 3D utilizable; "
+        "usando el renderizador por software (Cairo).": (
+            "No usable 3D acceleration was detected; "
+            "using the software (Cairo) renderer."
+        ),
         "Reglas udev para habilitar joysticks y gamepads": (
             "udev rules to enable joysticks and gamepads"
         ),

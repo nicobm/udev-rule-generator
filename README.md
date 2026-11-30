@@ -473,6 +473,32 @@ The manifest is intentionally minimal:
   could not detect devices or install rules. It is a broad host-integration
   permission, as with any utility of this kind.
 
+### Virtual machines and software rendering
+
+GTK4 prefers Vulkan and OpenGL. Virtual GPUs without usable 3D support (for
+example `qxl` under GNOME Boxes/SPICE, `cirrus` or a VM without `/dev/dri`)
+make Mesa print warnings such as `ZINK: failed to choose pdev` or
+`egl: failed to create dri2 screen`, and the window may take a long time to
+appear or never appear at all.
+
+The application checks the DRM driver and the render node at startup. If there
+is no usable acceleration it forces the Cairo renderer (`GSK_RENDERER=cairo`),
+which works everywhere. Machines with a real GPU keep the default renderer.
+
+The detection only acts when `GSK_RENDERER` is not already set, so it can be
+overridden:
+
+```bash
+GSK_RENDERER=cairo flatpak run io.github.nicobm.UdevRuleGenerator
+GSK_RENDERER=gl flatpak run io.github.nicobm.UdevRuleGenerator
+```
+
+The same override works for a native install:
+
+```bash
+GSK_RENDERER=cairo ./udev-rule-generator-gui
+```
+
 If your system does not have the GNOME 51 runtime yet, change
 `runtime-version` in the manifest and `RUNTIME_VERSION` in `build-flatpak.sh`
 to the GNOME version you have installed.
