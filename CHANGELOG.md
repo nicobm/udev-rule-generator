@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.17.5 - 2026-11-30
+
+- Keeps the default GTK renderer on real GPUs when the runtime OpenGL probe
+  fails. GTK can still use Vulkan there, and GSK falls back to Cairo on its own
+  if no GPU renderer works.
+- Restricts that probe to virtual GPUs (qxl, virtio-gpu/virtio-pci, vmwgfx, and
+  software framebuffers), where the forced Cairo fallback is still needed.
+- Avoids a false positive on Mesa 26.3: it no longer exposes OpenGL ES 1.x EGL
+  configurations, and GTK 4.22 requests them implicitly, so `prepare_gl()`
+  fails on machines that are fully accelerated. The bare-metal desktop now
+  keeps Vulkan instead of switching to software rendering.
+- Logs the real OpenGL error when the probe fails.
+
 ## 1.17.4 - 2026-11-30
 
 - Fixes the GUI not starting in virtual machines whose virtual GPU has no

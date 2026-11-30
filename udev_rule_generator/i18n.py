@@ -895,6 +895,9 @@ _EN.update(
             "No usable 3D acceleration was detected; "
             "using the software (Cairo) renderer."
         ),
+        "OpenGL no está disponible: {error}": (
+            "OpenGL is not available: {error}"
+        ),
         "Reglas udev para habilitar joysticks y gamepads": (
             "udev rules to enable joysticks and gamepads"
         ),

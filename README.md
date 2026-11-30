@@ -485,6 +485,15 @@ The application checks the DRM driver and the render node at startup. If there
 is no usable acceleration it forces the Cairo renderer (`GSK_RENDERER=cairo`),
 which works everywhere. Machines with a real GPU keep the default renderer.
 
+On virtual GPUs that expose a render node but cannot create an OpenGL context
+(for example virtio-gpu without virgl), the application also probes OpenGL
+after opening the display. That probe is deliberately limited to virtual
+drivers: on a real GPU a failed OpenGL probe is not a reason to give up
+acceleration, because GTK can still use Vulkan. This matters with Mesa 26.3,
+which stopped exposing OpenGL ES 1.x EGL configurations; GTK 4.22 requests
+them implicitly, so its OpenGL renderer fails even on fully accelerated
+hardware.
+
 The detection only acts when `GSK_RENDERER` is not already set, so it can be
 overridden:
 

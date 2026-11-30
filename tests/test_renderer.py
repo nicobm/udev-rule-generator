@@ -83,23 +83,54 @@ class RendererTests(unittest.TestCase):
             self.assertFalse(select_software_renderer(self.drm, self.dev))
             self.assertEqual(os.environ["GSK_RENDERER"], "gl")
 
-    def test_failed_gl_probe_forces_cairo(self) -> None:
+    def test_failed_gl_probe_forces_cairo_on_virtual_gpu(self) -> None:
+        self._card("virtio-pci")
+        self._render_node()
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
-            self.assertTrue(check_gl_and_fall_back(_Display(result=False)))
+            self.assertTrue(
+                check_gl_and_fall_back(_Display(result=False), self.drm)
+            )
             self.assertEqual(os.environ["GSK_RENDERER"], "cairo")
 
-    def test_gl_probe_error_forces_cairo(self) -> None:
+    def test_gl_probe_error_forces_cairo_on_virtual_gpu(self) -> None:
+        self._card("virtio-pci")
+        self._render_node()
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
             display = _Display(error=RuntimeError("sin EGL"))
-            self.assertTrue(check_gl_and_fall_back(display))
+            self.assertTrue(check_gl_and_fall_back(display, self.drm))
             self.assertEqual(os.environ["GSK_RENDERER"], "cairo")
 
-    def test_working_gl_keeps_gtk_default(self) -> None:
+    def test_working_gl_keeps_gtk_default_on_virtual_gpu(self) -> None:
+        self._card("virtio_gpu")
+        self._render_node()
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
-            self.assertFalse(check_gl_and_fall_back(_Display(result=True)))
+            self.assertFalse(
+                check_gl_and_fall_back(_Display(result=True), self.drm)
+            )
+            self.assertNotIn("GSK_RENDERER", os.environ)
+
+    def test_failed_gl_probe_on_real_gpu_keeps_gtk_default(self) -> None:
+        # Mesa 26.3 dejó de exponer configuraciones de OpenGL ES 1.x y
+        # prepare_gl() falla en GPUs reales; GTK todavía puede usar Vulkan.
+        self._card("amdgpu")
+        self._render_node()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GSK_RENDERER", None)
+            self.assertFalse(
+                check_gl_and_fall_back(_Display(result=False), self.drm)
+            )
+            self.assertNotIn("GSK_RENDERER", os.environ)
+
+    def test_gl_probe_error_on_real_gpu_keeps_gtk_default(self) -> None:
+        self._card("amdgpu")
+        self._render_node()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GSK_RENDERER", None)
+            display = _Display(error=RuntimeError("sin config de EGL"))
+            self.assertFalse(check_gl_and_fall_back(display, self.drm))
             self.assertNotIn("GSK_RENDERER", os.environ)
 
 

@@ -36,6 +36,21 @@ _SOFTWARE_DRM_DRIVERS = frozenset(
     }
 )
 
+# Tarjetas virtuales que pueden exponer un nodo de render sin poder crear un
+# contexto OpenGL (por ejemplo virtio-gpu sin virgl).  El chequeo de OpenGL en
+# tiempo de ejecución solo tiene sentido ahí: en una GPU real GTK puede usar
+# Vulkan (el renderizador ``ngl`` lo prefiere en Wayland) aunque EGL/GL falle.
+# Un caso concreto es Mesa 26.3, que dejó de exponer configuraciones de
+# OpenGL ES 1.x: GTK 4.22 las pide de forma implícita y ``prepare_gl()`` falla
+# en equipos con aceleración perfectamente utilizable.
+_VIRTUAL_DRM_DRIVERS = _SOFTWARE_DRM_DRIVERS | frozenset(
+    {
+        "virtio-pci",
+        "virtio_gpu",
+        "vmwgfx",
+    }
+)
+
 _DRM_ROOT = Path("/sys/class/drm")
 _DEV_DRM = Path("/dev/dri")
 
@@ -82,6 +97,12 @@ def hardware_acceleration_possible(
     return _has_render_node(dev_root)
 
 
+def _only_virtual_gpus(drm_root: Path = _DRM_ROOT) -> bool:
+    """Indica si las tarjetas presentes son virtuales o desconocidas."""
+    drivers = _drm_drivers(drm_root)
+    return not drivers or drivers <= _VIRTUAL_DRM_DRIVERS
+
+
 def _force_cairo() -> None:
     os.environ["GSK_RENDERER"] = "cairo"
     _log(
@@ -111,20 +132,26 @@ def select_software_renderer(
     return True
 
 
-def check_gl_and_fall_back(display) -> bool:
+def check_gl_and_fall_back(display, drm_root: Path = _DRM_ROOT) -> bool:
     """Comprueba OpenGL en tiempo de ejecución y cae a Cairo si falla.
 
-    Cubre los equipos que sí exponen un nodo de render pero cuyo
+    Cubre las tarjetas virtuales que sí exponen un nodo de render pero cuyo
     OpenGL/EGL no funciona (por ejemplo algunas VM con virtio-gpu o
-    VirtualBox).  Debe llamarse después de que GTK abrió el display y antes
-    de presentar la primera ventana.
+    VirtualBox).  En una GPU real no se fuerza Cairo: GTK puede usar Vulkan
+    aunque ``prepare_gl()`` falle, y si tampoco hay Vulkan cae solo al
+    renderizador por software.  Debe llamarse después de que GTK abrió el
+    display y antes de presentar la primera ventana.
     """
     if os.environ.get("GSK_RENDERER") or display is None:
         return False
+    if not _only_virtual_gpus(drm_root):
+        return False
     try:
         available = bool(display.prepare_gl())
-    except Exception:
-        # Sin OpenGL: PyGObject convierte el GError en una excepción.
+    except Exception as error:
+        # Sin OpenGL: PyGObject convierte el GError en una excepción.  Se
+        # registra el motivo real para poder diagnosticarlo.
+        _log(tr("OpenGL no está disponible: {error}", error=error))
         available = False
     if available:
         return False
