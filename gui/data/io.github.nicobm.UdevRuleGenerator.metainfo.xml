@@ -68,6 +68,14 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.18.1" date="2026-12-02">
+      <description>
+        <p>
+          Shows the upstream project URL of every External rules package as a
+          blue, underlined link that opens in the system browser.
+        </p>
+      </description>
+    </release>
     <release version="1.18.0" date="2026-12-02">
       <description>
         <p>
