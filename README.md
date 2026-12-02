@@ -105,7 +105,7 @@ hidden from the main list.
 - GTK4/libadwaita GUI with automatic connection detection, Steam-aware GNOME
   notifications, and centered Pika Backup-style cards.
 - Automatic language detection for English (US/UK) and Spanish.
-- Flatpak manifest for GNOME 51 and a `build-flatpak.sh` toolbox wrapper.
+- Flatpak manifest for GNOME 51 and a `build-flatpak.py` toolbox wrapper.
 - No external Python dependencies for the core.
 
 ## Requirements
@@ -429,7 +429,7 @@ io.github.nicobm.UdevRuleGenerator.json
 Build and install:
 
 ```bash
-bash build-flatpak.sh
+python build-flatpak.py
 ```
 
 The script:
@@ -509,7 +509,7 @@ GSK_RENDERER=cairo ./udev-rule-generator-gui
 ```
 
 If your system does not have the GNOME 51 runtime yet, change
-`runtime-version` in the manifest and `RUNTIME_VERSION` in `build-flatpak.sh`
+`runtime-version` in the manifest and `RUNTIME_VERSION` in `build-flatpak.py`
 to the GNOME version you have installed.
 
 ## Generated rules
