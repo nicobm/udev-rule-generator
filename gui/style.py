@@ -1,8 +1,10 @@
-/* Ajustes mínimos: la app usa los estilos de libadwaita/GNOME. */
+"""Hoja de estilos de la GUI.
 
-.caption {
-  font-size: 0.82em;
-}
+Va embebida para que la aplicación se distribuya solo como código Python.
+"""
+
+STYLESHEET = """
+/* Ajustes mínimos: la app usa los estilos de libadwaita/GNOME. */
 
 .uinput-error .subtitle,
 .uinput-error label.subtitle {
@@ -150,3 +152,4 @@ list.boxed-list > row.device-card:not(:selected).activatable.has-open-popup {
   background-color: #eeeeec;
   color: #1c1c1c;
 }
+"""

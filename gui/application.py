@@ -15,6 +15,7 @@ from udev_rule_generator import (
 from udev_rule_generator.i18n import tr
 
 from .gi_compat import Adw, Gdk, Gio, Gtk
+from .style import STYLESHEET
 
 
 class Application(Adw.Application):
@@ -45,7 +46,7 @@ class Application(Adw.Application):
             return
         try:
             provider = Gtk.CssProvider()
-            provider.load_from_path(str(Path(__file__).parent / "style.css"))
+            provider.load_from_data(STYLESHEET)
             Gtk.StyleContext.add_provider_for_display(
                 display,
                 provider,

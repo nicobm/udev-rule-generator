@@ -42,7 +42,6 @@ udev_rule_generator = [
     "data/presets/LICENSE.game-devices-udev",
 ]
 gui = [
-    "style.css",
     "data/*.desktop",
     "data/*.metainfo.xml",
     "data/icons/hicolor/scalable/apps/*.svg",

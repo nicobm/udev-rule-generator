@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Embeds the GUI stylesheet in `gui/style.py` and drops `gui/style.css`, so the
+  repository contains only Python code.
+
 ## 1.17.6 - 2026-12-01
 
 - Uses Vulkan with Mesa's lavapipe in virtual machines instead of forcing the
