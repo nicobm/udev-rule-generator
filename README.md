@@ -766,7 +766,7 @@ udev_rule_generator/
   known.py        # saved devices and their latest rule
   backup.py       # .tar.gz export/import of devices and generated rules
   userconfig.py   # config paths and stable device identity
-  host.py         # native commands or flatpak-spawn --host
+  host.py         # host commands or flatpak-spawn --host
   monitor.py      # udevadm monitor for GUI auto-detection
   i18n.py         # Spanish/English detection and translations
 gui/

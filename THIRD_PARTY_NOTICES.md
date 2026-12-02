@@ -82,5 +82,5 @@ These SVG files are redistributed under the MIT license.
 ## GTK, libadwaita, and PyGObject
 
 The graphical interface uses GTK 4, libadwaita, and PyGObject, which are part
-of the `org.gnome.Platform` runtime in Flatpak and of the distribution in a
-native installation. They are not redistributed in this repository.
+of the `org.gnome.Platform` runtime in Flatpak. They are not redistributed in
+this repository.
