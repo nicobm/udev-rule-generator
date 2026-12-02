@@ -1,10 +1,21 @@
 # Changelog
 
-## Unreleased
+## 1.17.6 - 2026-12-01
 
 - Uses Vulkan with Mesa's lavapipe in virtual machines instead of forcing the
   Cairo renderer, and falls back to Cairo only when lavapipe is unavailable.
 - Closes the main window with `Esc`.
+- Distributes the project only as a Flatpak: the website, the native install
+  scripts and the native install documentation are gone, and every CLI and GUI
+  command is documented for the installed Flatpak.
+- Replaces `build-flatpak.sh` with `build-flatpak.py`, keeping the same toolbox
+  re-exec, dependency installation, build, export and local install flow.
+- Renames the Python launchers with a `.py` extension. The installed command
+  names do not change.
+- Fixes the AppStream and desktop metadata: the description is translated per
+  paragraph and list item, and the desktop entry uses a single main category
+  with the `HardwareSettings` subcategory, as `appstreamcli` and
+  `desktop-file-validate` require.
 
 ## 1.17.5 - 2026-11-30
 
