@@ -14,6 +14,7 @@ from udev_rule_generator.presets import (
     STEAM,
     PresetOfflineError,
     build_preset_content,
+    preset_filenames,
 )
 
 
@@ -134,6 +135,15 @@ class PresetFailureHandlerTests(unittest.TestCase):
         self.assertIn("aplicar los cambios", heading)
         self.assertEqual(body, "otro error")
 
+    def test_offline_preset_failure_uses_the_connection_heading(self) -> None:
+        manager = _ManagerStub()
+        self.assertFalse(
+            DeviceManager._preset_failed(manager, STEAM, "sin red", True)
+        )
+        heading, body = manager.errors()[0][1:]
+        self.assertIn("conexión", heading)
+        self.assertIn("sin red", body)
+
 
 class PresetErrorMessageTests(unittest.TestCase):
     def test_download_failure_message_is_translated(self) -> None:
@@ -153,6 +163,59 @@ class PresetErrorMessageTests(unittest.TestCase):
 _RULE_TEXT = 'KERNEL=="input*", MODE="0660", TAG+="uaccess"\n'
 
 
+class PresetChangePlanTests(unittest.TestCase):
+    def test_disabling_does_not_download(self) -> None:
+        with mock.patch(
+            "gui.device_manager.fetch_preset_group"
+        ) as fetch:
+            install, removed, trigger = DeviceManager._collect_preset_changes(
+                None, ((STEAM, False),)
+            )
+        fetch.assert_not_called()
+        self.assertEqual(install, {})
+        self.assertEqual(set(removed), preset_filenames(STEAM))
+        self.assertFalse(trigger)
+
+    def test_enabling_downloads_the_package(self) -> None:
+        files = {preset.install_name: "x" for preset in STEAM}
+        with mock.patch(
+            "gui.device_manager.fetch_preset_group", return_value=files
+        ) as fetch:
+            install, removed, trigger = DeviceManager._collect_preset_changes(
+                None, ((STEAM, True),)
+            )
+        fetch.assert_called_once_with(STEAM)
+        self.assertEqual(install, files)
+        self.assertEqual(removed, [])
+        self.assertFalse(trigger)
+
+    def test_game_devices_enabling_asks_for_usb_reauth(self) -> None:
+        files = {preset.install_name: "x" for preset in GAME_DEVICES}
+        with mock.patch(
+            "gui.device_manager.fetch_preset_group", return_value=files
+        ):
+            _, _, trigger = DeviceManager._collect_preset_changes(
+                None, ((GAME_DEVICES, True),)
+            )
+        self.assertTrue(trigger)
+
+    def test_offline_download_is_reported_for_that_group(self) -> None:
+        with mock.patch(
+            "gui.device_manager.fetch_preset_group",
+            side_effect=PresetOfflineError("sin internet"),
+        ):
+            with self.assertRaises(_PresetError) as context:
+                DeviceManager._collect_preset_changes(None, ((STEAM, True),))
+        self.assertIs(context.exception.presets, STEAM)
+        self.assertTrue(context.exception.offline)
+
+    def test_untouched_groups_are_ignored(self) -> None:
+        install, removed, trigger = DeviceManager._collect_preset_changes(
+            None, ((STEAM, None),)
+        )
+        self.assertEqual((install, removed, trigger), ({}, [], False))
+
+
 class _UpdateStub:
     """Estado mínimo para probar el trabajador de actualizaciones."""
 
@@ -170,6 +233,9 @@ class _UpdateStub:
         self._steam_installed = False
         self._gdu_installed = False
         self._blacklist_installed = False
+        self._pending_steam = None
+        self._pending_gdu = None
+        self._pending_blacklist = None
 
     _active_preset_groups = DeviceManager._active_preset_groups
 

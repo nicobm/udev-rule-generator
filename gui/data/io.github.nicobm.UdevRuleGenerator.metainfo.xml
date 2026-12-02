@@ -68,6 +68,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.18.0" date="2026-12-02">
+      <description>
+        <p>
+          Downloads the external rule packages from their upstream projects
+          when they are enabled, adds Update external rules to the main menu
+          and a refresh button on every external rule row, and asks for
+          authentication only when the installed rules actually changed.
+        </p>
+      </description>
+    </release>
     <release version="1.17.7" date="2026-12-02">
       <description>
         <p>

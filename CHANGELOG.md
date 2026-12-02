@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.18.0 - 2026-12-02
 
 - Downloads each external rule package from its upstream project when its
   switch is turned on. The repository no longer ships copies of the rules.

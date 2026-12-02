@@ -30,6 +30,7 @@ from udev_rule_generator.presets import (
     STEAM,
     Preset,
     PresetDownloadError,
+    PresetOfflineError,
     fetch_preset_group,
     preset_filenames,
     preset_is_current,
@@ -111,11 +112,18 @@ def _normalize_device_color(color_id: str) -> str:
 
 
 class _PresetError(Exception):
-    """Falla al leer o validar las reglas externas incluidas en la app."""
+    """Falla al descargar o validar un paquete de reglas externas."""
 
-    def __init__(self, presets: tuple[Preset, ...], message: str) -> None:
+    def __init__(
+        self,
+        presets: tuple[Preset, ...],
+        message: str,
+        *,
+        offline: bool = False,
+    ) -> None:
         super().__init__(message)
         self.presets = presets
+        self.offline = offline
 
 
 def _js_nodes_label(device: Joystick | None) -> str:
@@ -487,13 +495,21 @@ class DeviceManager(Gtk.Box):
 
     def _update_preset_buttons(self) -> None:
         installed = {
-            STEAM: self._steam_installed,
-            GAME_DEVICES: self._gdu_installed,
-            JOYSTICK_BLACKLIST: self._blacklist_installed,
+            STEAM: (self._steam_installed, self._pending_steam),
+            GAME_DEVICES: (self._gdu_installed, self._pending_gdu),
+            JOYSTICK_BLACKLIST: (
+                self._blacklist_installed,
+                self._pending_blacklist,
+            ),
         }
         for presets, button in self._preset_update_buttons.items():
+            is_installed, pending = installed.get(presets, (False, None))
             button.set_sensitive(
-                not self._busy and installed.get(presets, False)
+                bool(
+                    not self._busy
+                    and is_installed
+                    and pending is not False
+                )
             )
 
     @staticmethod
@@ -2292,20 +2308,12 @@ class DeviceManager(Gtk.Box):
                 (GAME_DEVICES, self._pending_gdu),
                 (JOYSTICK_BLACKLIST, self._pending_blacklist),
             )
-            for presets, desired in preset_changes:
-                if desired is None:
-                    continue
-                try:
-                    package_files = fetch_preset_group(presets)
-                except PresetDownloadError as exc:
-                    raise _PresetError(presets, str(exc)) from exc
-                if desired:
-                    install_files.update(package_files)
-                    trigger_add = trigger_add or (
-                        presets_trigger(presets) == "add"
-                    )
-                else:
-                    removed.extend(package_files)
+            preset_install, preset_removed, preset_trigger_add = (
+                self._collect_preset_changes(preset_changes)
+            )
+            install_files.update(preset_install)
+            removed.extend(preset_removed)
+            trigger_add = trigger_add or preset_trigger_add
 
             hid_changes: list[HidBindingChange] = []
             ignored_updates: list[tuple[str, bool, Joystick, str]] = []
@@ -2414,13 +2422,45 @@ class DeviceManager(Gtk.Box):
             self._pending_blacklist = None
         except _PresetError as exc:
             GLib.idle_add(
-                self._preset_failed, exc.presets, str(exc)
+                self._preset_failed,
+                exc.presets,
+                str(exc),
+                exc.offline,
             )
             return
         except Exception as exc:  # noqa: BLE001 (se muestra al usuario)
             GLib.idle_add(self._apply_failed, str(exc))
             return
         GLib.idle_add(self._apply_succeeded, message)
+
+    def _collect_preset_changes(
+        self,
+        preset_changes: tuple[tuple[tuple[Preset, ...], bool | None], ...],
+    ) -> tuple[dict[str, str], list[str], bool]:
+        """Descarga los paquetes a activar y lista los que se quitan.
+
+        Desactivar un paquete no necesita internet: solo se borran los
+        archivos conocidos de ese paquete.
+        """
+        install: dict[str, str] = {}
+        removed: list[str] = []
+        trigger_add = False
+        for presets, desired in preset_changes:
+            if desired is None:
+                continue
+            if not desired:
+                removed.extend(preset_filenames(presets))
+                continue
+            try:
+                install.update(fetch_preset_group(presets))
+            except PresetDownloadError as exc:
+                raise _PresetError(
+                    presets,
+                    str(exc),
+                    offline=isinstance(exc, PresetOfflineError),
+                ) from exc
+            trigger_add = trigger_add or presets_trigger(presets) == "add"
+        return install, removed, trigger_add
 
     def _apply_succeeded(self, message: str) -> bool:
         self._set_busy(False)
@@ -2449,7 +2489,10 @@ class DeviceManager(Gtk.Box):
         return False
 
     def _preset_failed(
-        self, presets: tuple[Preset, ...], message: str
+        self,
+        presets: tuple[Preset, ...],
+        message: str,
+        offline: bool = False,
     ) -> bool:
         """Avisa que una regla externa no se pudo preparar."""
         self._discard_pending_presets(presets)
@@ -2457,7 +2500,9 @@ class DeviceManager(Gtk.Box):
         self.reload()
         self._update_preset_switches()
         self._show_error(
-            tr("No se pudieron instalar las reglas"),
+            tr("Sin conexión a internet")
+            if offline
+            else tr("No se pudieron instalar las reglas"),
             tr(
                 "No se pudieron descargar las reglas de {name}, así que el "
                 "interruptor volvió a su estado anterior y no se modificó "
@@ -2521,12 +2566,16 @@ class DeviceManager(Gtk.Box):
     def _active_preset_groups(self) -> tuple[tuple[Preset, ...], ...]:
         return tuple(
             group
-            for group, installed in (
-                (STEAM, self._steam_installed),
-                (GAME_DEVICES, self._gdu_installed),
-                (JOYSTICK_BLACKLIST, self._blacklist_installed),
+            for group, installed, pending in (
+                (STEAM, self._steam_installed, self._pending_steam),
+                (GAME_DEVICES, self._gdu_installed, self._pending_gdu),
+                (
+                    JOYSTICK_BLACKLIST,
+                    self._blacklist_installed,
+                    self._pending_blacklist,
+                ),
             )
-            if installed
+            if installed and pending is not False
         )
 
     def update_preset_group(self, presets: tuple[Preset, ...]) -> None:
@@ -2588,12 +2637,15 @@ class DeviceManager(Gtk.Box):
                             preset
                             for group in groups
                             for preset in group
+                            if preset.install_name in changed
                         ]
                     ),
                 )
         except PresetDownloadError as exc:
             GLib.idle_add(
-                self._update_presets_failed, str(exc), True
+                self._update_presets_failed,
+                str(exc),
+                isinstance(exc, PresetOfflineError),
             )
             return
         except Exception as exc:  # noqa: BLE001 (se muestra al usuario)

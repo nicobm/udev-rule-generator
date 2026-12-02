@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import re
 import socket
-import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -297,7 +296,6 @@ def _offline(exc: BaseException) -> bool:
             socket.timeout,
             TimeoutError,
             ConnectionError,
-            ssl.SSLError,
         ),
     )
 
@@ -365,6 +363,13 @@ def fetch_preset_text(preset: Preset) -> str:
             )
         ) from exc
     except OSError as exc:
+        if _offline(exc):
+            raise PresetOfflineError(
+                tr(
+                    "No hay conexión a internet para descargar {name}.",
+                    name=preset.source,
+                )
+            ) from exc
         raise PresetDownloadError(
             tr(
                 "No se pudo descargar {name}: {error}",
@@ -461,4 +466,6 @@ def fetch_preset_group(presets: Iterable[Preset]) -> dict[str, str]:
 
 def presets_trigger(presets: Iterable[Preset]) -> str:
     """``add`` si alguna regla necesita reautorizar USB; ``change`` si no."""
-    return "add" if any(preset.trigger == "add" for preset in presets) else "change"
+    if any(preset.trigger == "add" for preset in presets):
+        return "add"
+    return "change"
