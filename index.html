@@ -906,29 +906,17 @@
       <section id="install">
         <div class="container">
           <p class="eyebrow">Install</p>
-          <h2>Two ways to run it.</h2>
+          <h2>Install it as a Flatpak.</h2>
           <p class="section-intro">
-            Use your distribution packages for a native install, or build the
-            Flatpak with the included script.
+            Build the Flatpak with the included script and run it.
           </p>
-          <div class="grid">
-            <div class="card">
-              <h3>Fedora / native</h3>
-              <p>
-                Requires Python, PyGObject, GTK4, libadwaita, and polkit.
-              </p>
-              <pre><code>sudo dnf install python3-gobject gtk4 libadwaita polkit
-python install-native.py
-udev-rule-generator --gui</code></pre>
-            </div>
-            <div class="card">
-              <h3>Flatpak</h3>
-              <p>
-                Uses the GNOME 51 runtime and the included build script.
-              </p>
-              <pre><code>python build-flatpak.py
+          <div class="card" style="max-width: 680px">
+            <h3>Flatpak</h3>
+            <p>
+              Uses the GNOME 51 runtime and the included build script.
+            </p>
+            <pre><code>python build-flatpak.py
 flatpak run io.github.nicobm.UdevRuleGenerator</code></pre>
-            </div>
           </div>
           <p class="muted" style="margin-top: 16px; font-size: 0.82rem">
             See the

@@ -110,40 +110,6 @@ hidden from the main list.
 
 ## Requirements
 
-### Native Fedora
-
-```bash
-sudo dnf install python3-gobject gtk4 libadwaita polkit
-```
-
-`udevadm` comes with systemd, which is already present on Fedora. The CLI does
-not need GTK or libadwaita; the core uses only the Python standard library.
-
-Debian/Ubuntu equivalents are `python3-gi`, `gir1.2-gtk-4.0`,
-`gir1.2-adw-1`, and `polkitd`/`pkexec`. On Arch, install `python-gobject`,
-`gtk4`, `libadwaita`, and `polkit`.
-
-### Native install
-
-```bash
-# Installs the Python package with pip --user, plus the .desktop file and icon.
-python install-native.py
-
-udev-rule-generator --list
-udev-rule-generator --gui
-```
-
-If your system only provides `python3`, run `python3 install-native.py`.
-
-You can also run the GUI directly from the repository:
-
-```bash
-./udev-rule-generator-gui
-```
-
-If you run from the repository without installing the `.desktop` file, GNOME
-notifications may appear without the application name or icon.
-
 ### Flatpak build requirements
 
 - `flatpak`
@@ -510,12 +476,6 @@ overridden:
 ```bash
 GSK_RENDERER=cairo flatpak run io.github.nicobm.UdevRuleGenerator
 GSK_RENDERER=gl flatpak run io.github.nicobm.UdevRuleGenerator
-```
-
-The same override works for a native install:
-
-```bash
-GSK_RENDERER=cairo ./udev-rule-generator-gui
 ```
 
 If your system does not have the GNOME 51 runtime yet, change
