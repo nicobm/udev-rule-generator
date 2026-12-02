@@ -739,7 +739,7 @@ First production release.
   automatic header-bar close button is kept.
 - Renames the allow action to **Habilitar (predeterminado)** / **Enable
   (default)** in the GUI and CLI. The underlying udev action remains `allow`.
-- Updates translations, README, website, and tests for the new label.
+- Updates translations, README, and tests for the new label.
 
 ## 0.12.4 - 2026-11-26
 
@@ -779,7 +779,7 @@ First production release.
   shows the number of saved devices.
 - Adds an **External rules** section with the Presets button for the optional
   Valve and fabiscafe packages.
-- Updates the README, website, metainfo, and translations for the new layout.
+- Updates the README, metainfo, and translations for the new layout.
 
 ## 0.11.0 - 2026-11-26
 
@@ -824,8 +824,8 @@ First production release.
   preset snapshots from codeberg.org/fabiscafe/game-devices-udev and
   github.com/ValveSoftware/steam-devices. The app itself still runs offline and
   never downloads rules at runtime.
-- Links the README and website to the upstream projects and to Fabian
-  Bornschein's Codeberg profile.
+- Links the README to the upstream projects and to Fabian Bornschein's
+  Codeberg profile.
 - Documents how the bundled snapshots are sourced and updated.
 
 ## 0.9.2 - 2026-11-26
@@ -840,9 +840,7 @@ First production release.
 - The language fallback for unsupported locales is now English.  `en_US` and
   `en_GB` use English, `es_*` uses Spanish, and everything else falls back to
   English.
-- The website now follows live system light/dark theme changes unless the user
-  has manually chosen a theme.
-- README, website, tests, and metadata updated accordingly.
+- README, tests, and metadata updated accordingly.
 
 ## 0.9.0 - 2026-11-26
 

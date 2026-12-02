@@ -967,8 +967,7 @@
     <release version="0.9.1" date="2026-11-26">
       <description>
         <p>
-          Changes the language fallback for unsupported locales to English and
-          makes the website follow system light/dark theme changes.
+          Changes the language fallback for unsupported locales to English.
         </p>
       </description>
     </release>
