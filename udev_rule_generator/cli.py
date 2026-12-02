@@ -1483,7 +1483,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         print(tr("\nCancelado."), file=sys.stderr)
         return 130
-    except (HostError, CommandNotAvailable, ValueError, KeyError) as exc:
+    except (HostError, CommandNotAvailable, ValueError, KeyError, OSError) as exc:
         print(tr("error: {error}", error=exc), file=sys.stderr)
         return 1
 

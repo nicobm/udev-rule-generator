@@ -4,6 +4,11 @@
 
 - Embeds the GUI stylesheet in `gui/style.py` and drops `gui/style.css`, so the
   repository contains only Python code.
+- Warns with a dialog when an external rule package cannot be read or the
+  change cannot be applied, and turns that switch back to the installed state
+  instead of leaving the failed change pending.
+- Reports a missing bundled rule file with a clear error in the CLI instead of
+  a traceback.
 
 ## 1.17.6 - 2026-12-01
 

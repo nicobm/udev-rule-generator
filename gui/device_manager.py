@@ -27,6 +27,8 @@ from udev_rule_generator.presets import (
     GAME_DEVICES,
     JOYSTICK_BLACKLIST,
     STEAM,
+    Preset,
+    preset_filenames,
     preset_files,
     presets_trigger,
 )
@@ -103,6 +105,14 @@ def _has_hardware_id(item: Joystick | KnownDevice) -> bool:
 def _normalize_device_color(color_id: str) -> str:
     color_id = _DEVICE_COLOR_ALIASES.get(color_id, color_id)
     return color_id if color_id in _DEVICE_COLOR_IDS else _DEFAULT_DEVICE_COLOR
+
+
+class _PresetError(Exception):
+    """Falla al leer o validar las reglas externas incluidas en la app."""
+
+    def __init__(self, presets: tuple[Preset, ...], message: str) -> None:
+        super().__init__(message)
+        self.presets = presets
 
 
 def _js_nodes_label(device: Joystick | None) -> str:
@@ -359,9 +369,9 @@ class DeviceManager(Gtk.Box):
         filenames = {
             rule.filename for rule in rules if rule.kind == "preset"
         }
-        steam_files = set(preset_files(STEAM))
-        gdu_files = set(preset_files(GAME_DEVICES))
-        blacklist_files = set(preset_files(JOYSTICK_BLACKLIST))
+        steam_files = preset_filenames(STEAM)
+        gdu_files = preset_filenames(GAME_DEVICES)
+        blacklist_files = preset_filenames(JOYSTICK_BLACKLIST)
         self._steam_installed = steam_files <= filenames
         self._gdu_installed = gdu_files <= filenames
         self._blacklist_installed = blacklist_files <= filenames
@@ -2232,7 +2242,10 @@ class DeviceManager(Gtk.Box):
             for presets, desired in preset_changes:
                 if desired is None:
                     continue
-                package_files = preset_files(presets)
+                try:
+                    package_files = preset_files(presets)
+                except (OSError, ValueError) as exc:
+                    raise _PresetError(presets, str(exc)) from exc
                 if desired:
                     install_files.update(package_files)
                     trigger_add = trigger_add or (
@@ -2339,6 +2352,11 @@ class DeviceManager(Gtk.Box):
             self._pending_steam = None
             self._pending_gdu = None
             self._pending_blacklist = None
+        except _PresetError as exc:
+            GLib.idle_add(
+                self._preset_failed, exc.presets, str(exc)
+            )
+            return
         except Exception as exc:  # noqa: BLE001 (se muestra al usuario)
             GLib.idle_add(self._apply_failed, str(exc))
             return
@@ -2351,13 +2369,84 @@ class DeviceManager(Gtk.Box):
         return False
 
     def _apply_failed(self, message: str) -> bool:
+        reverted = self._discard_pending_presets()
         self._set_busy(False)
         self.reload()
+        self._update_preset_switches()
+        if reverted:
+            body = tr(
+                "No se pudo aplicar el cambio, así que los interruptores de "
+                "reglas externas volvieron a su estado anterior.\n\n"
+                "Detalle: {error}",
+                error=message,
+            )
+        else:
+            body = message
         self._show_error(
             tr("No se pudieron aplicar los cambios"),
-            message,
+            body,
         )
         return False
+
+    def _preset_failed(
+        self, presets: tuple[Preset, ...], message: str
+    ) -> bool:
+        """Avisa que una regla externa no se pudo preparar."""
+        self._discard_pending_presets(presets)
+        self._set_busy(False)
+        self.reload()
+        self._update_preset_switches()
+        self._show_error(
+            tr("No se pudieron instalar las reglas"),
+            tr(
+                "No se pudieron leer las reglas incluidas de {name}, así que "
+                "el interruptor volvió a su estado anterior y no se modificó "
+                "el sistema.\n\nDetalle: {error}",
+                name=self._preset_group_name(presets),
+                error=message,
+            ),
+        )
+        return False
+
+    def _discard_pending_presets(
+        self, presets: tuple[Preset, ...] | None = None
+    ) -> tuple[tuple[Preset, ...], ...]:
+        """Descarta los cambios pendientes de las reglas externas.
+
+        Devuelve los grupos que tenían un cambio pendiente, para que el
+        interruptor vuelva a mostrar lo que hay instalado de verdad.
+        """
+        groups = (
+            (STEAM, GAME_DEVICES, JOYSTICK_BLACKLIST)
+            if presets is None
+            else (presets,)
+        )
+        reverted: list[tuple[Preset, ...]] = []
+        for group in groups:
+            if group is STEAM:
+                if self._pending_steam is None:
+                    continue
+                self._pending_steam = None
+            elif group is GAME_DEVICES:
+                if self._pending_gdu is None:
+                    continue
+                self._pending_gdu = None
+            elif group is JOYSTICK_BLACKLIST:
+                if self._pending_blacklist is None:
+                    continue
+                self._pending_blacklist = None
+            else:
+                continue
+            reverted.append(group)
+        return tuple(reverted)
+
+    @staticmethod
+    def _preset_group_name(presets: tuple[Preset, ...]) -> str:
+        if presets is STEAM:
+            return tr("steam-devices")
+        if presets is GAME_DEVICES:
+            return tr("game-devices-udev")
+        return tr("udev-joystick-blacklist")
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy

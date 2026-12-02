@@ -224,6 +224,22 @@ _EN.update(
         "No se pudieron aplicar los cambios": (
             "Could not apply the changes"
         ),
+        "No se pudieron instalar las reglas": "Could not install the rules",
+        "No se pudieron leer las reglas incluidas de {name}, así que el "
+        "interruptor volvió a su estado anterior y no se modificó el sistema."
+        "\n\nDetalle: {error}": (
+            "The bundled {name} rules could not be read, so the switch went "
+            "back to its previous state and the system was not modified."
+            "\n\nDetails: {error}"
+        ),
+        "No se pudo leer el archivo incluido {name}: {error}": (
+            "Could not read the bundled file {name}: {error}"
+        ),
+        "No se pudo aplicar el cambio, así que los interruptores de reglas "
+        "externas volvieron a su estado anterior.\n\nDetalle: {error}": (
+            "The change could not be applied, so the external rule switches "
+            "went back to their previous state.\n\nDetails: {error}"
+        ),
         "Dispositivos ocultos": "Hidden devices",
         "Oculto": "Hidden",
         "Acerca de": "About",

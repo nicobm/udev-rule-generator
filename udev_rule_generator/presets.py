@@ -244,8 +244,18 @@ def _preset_dir():
 def read_preset_text(preset: Preset) -> str:
     """Devuelve el contenido original de una regla preconfigurada."""
     path = _preset_dir().joinpath(preset.source)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise OSError(
+            tr(
+                "No se pudo leer el archivo incluido {name}: {error}",
+                name=preset.source,
+                error=exc.strerror or exc,
+            )
+        ) from exc
     return validate_rule_text(
-        path.read_text(encoding="utf-8"),
+        text,
         filename=preset.source,
     )
 
@@ -264,6 +274,11 @@ def build_preset_content(preset: Preset) -> str:
         "",
     ]
     return "\n".join(header) + read_preset_text(preset).lstrip("\n")
+
+
+def preset_filenames(presets: Iterable[Preset]) -> set[str]:
+    """Devuelve los nombres finales sin leer el contenido de las reglas."""
+    return {preset.install_name for preset in presets}
 
 
 def preset_files(presets: Iterable[Preset]) -> dict[str, str]:

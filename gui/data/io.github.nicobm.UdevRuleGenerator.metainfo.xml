@@ -74,6 +74,11 @@
           Embeds the GUI stylesheet in gui/style.py and removes gui/style.css,
           so the repository contains only Python code.
         </p>
+        <p>
+          Shows an error dialog and turns the switch back to the installed
+          state when an external rule package cannot be read or the change
+          cannot be applied.
+        </p>
       </description>
     </release>
     <release version="1.17.6" date="2026-12-01">
