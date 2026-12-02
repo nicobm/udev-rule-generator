@@ -32,30 +32,27 @@
       <li>Interfaz de terminal y aplicación GTK4/libadwaita.</li>
       <li>Cierra la ventana principal con Esc.</li>
     </ul>
-  </description>
-
-  <description xml:lang="en">
-    <p>
+    <p xml:lang="en">
       udev-rule-generator is a Linux tool that detects connected joysticks and
       gamepads and creates rules in /etc/udev/rules.d to enable their use.
     </p>
-    <p>
+    <p xml:lang="en">
       It can generate a rule for a specific controller and optionally enable
       Valve's Steam/SteamVR rules and Fabian Bornschein's game-devices-udev
       rules.  They are not installed by default.
     </p>
     <ul>
-      <li>USB and Bluetooth controller detection with udevadm.</li>
-      <li>Permission rules with MODE 0660 and the uaccess tag.</li>
-      <li>Automatic detection when a controller is connected and GNOME notifications.</li>
-      <li>Saved devices whose rules can be enabled or disabled without connecting them.</li>
-      <li>Per-device USB power button, with confirmation.</li>
-      <li>Only controllers with a valid VID and PID are listed.</li>
-      <li>Hide saved devices and restore them from the Hidden devices menu.</li>
-      <li>Optional steam-devices and game-devices-udev packages.</li>
-      <li>Installation through the GNOME polkit authentication dialog.</li>
-      <li>Terminal interface and GTK4/libadwaita application.</li>
-      <li>Closes the main window with Esc.</li>
+      <li xml:lang="en">USB and Bluetooth controller detection with udevadm.</li>
+      <li xml:lang="en">Permission rules with MODE 0660 and the uaccess tag.</li>
+      <li xml:lang="en">Automatic detection when a controller is connected and GNOME notifications.</li>
+      <li xml:lang="en">Saved devices whose rules can be enabled or disabled without connecting them.</li>
+      <li xml:lang="en">Per-device USB power button, with confirmation.</li>
+      <li xml:lang="en">Only controllers with a valid VID and PID are listed.</li>
+      <li xml:lang="en">Hide saved devices and restore them from the Hidden devices menu.</li>
+      <li xml:lang="en">Optional steam-devices and game-devices-udev packages.</li>
+      <li xml:lang="en">Installation through the GNOME polkit authentication dialog.</li>
+      <li xml:lang="en">Terminal interface and GTK4/libadwaita application.</li>
+      <li xml:lang="en">Closes the main window with Esc.</li>
     </ul>
   </description>
 
