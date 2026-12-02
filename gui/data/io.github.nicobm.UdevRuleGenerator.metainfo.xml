@@ -68,6 +68,14 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.17.7" date="2026-12-02">
+      <description>
+        <p>
+          Embeds the GUI stylesheet in gui/style.py and removes gui/style.css,
+          so the repository contains only Python code.
+        </p>
+      </description>
+    </release>
     <release version="1.17.6" date="2026-12-01">
       <description>
         <p>
