@@ -5,7 +5,8 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from gui.device_manager import DeviceManager, _PresetError
+from gui.device_manager import DeviceManager, _PresetError, _link_markup
+from gi.repository import Gtk
 from udev_rule_generator import i18n
 from udev_rule_generator.host import HostError
 from udev_rule_generator.presets import (
@@ -143,6 +144,28 @@ class PresetFailureHandlerTests(unittest.TestCase):
         heading, body = manager.errors()[0][1:]
         self.assertIn("conexión", heading)
         self.assertIn("sin red", body)
+
+
+class SubtitleLinkTests(unittest.TestCase):
+    def test_url_becomes_a_pango_link(self) -> None:
+        markup = _link_markup("https://example.com/a?b=1&c=2")
+        self.assertEqual(
+            markup,
+            '<a href="https://example.com/a?b=1&amp;c=2">'
+            "https://example.com/a?b=1&amp;c=2</a>",
+        )
+        Gtk.Label().set_markup(markup)
+
+    def test_subtitle_markup_is_valid(self) -> None:
+        subtitle = i18n.tr(
+            "Añade las reglas udev de Valve para usar Steam Input y "
+            "SteamVR. · {url} (MIT)",
+            url=_link_markup("https://github.com/ValveSoftware/steam-devices"),
+        )
+        self.assertIn('<a href="https://github.com/', subtitle)
+        label = Gtk.Label()
+        label.set_markup(subtitle)
+        self.assertIn("https://github.com/", label.get_text())
 
 
 class PresetErrorMessageTests(unittest.TestCase):

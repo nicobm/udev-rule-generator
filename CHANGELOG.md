@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Shows the upstream project URL of every **External rules** package as a
+  blue, underlined link that opens in the system browser.
+
 ## 1.18.0 - 2026-12-02
 
 - Downloads each external rule package from its upstream project when its

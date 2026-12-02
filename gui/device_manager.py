@@ -48,7 +48,7 @@ from udev_rule_generator.rules import (
 )
 from udev_rule_generator.userconfig import device_identity
 
-from .gi_compat import Adw, Gdk, GLib, GObject, Gtk, markup_escape
+from .gi_compat import Adw, Gdk, Gio, GLib, GObject, Gtk, markup_escape
 
 _DEVICE_ICON_CHOICES = (
     ("controller", "controller-symbolic", "Controller"),
@@ -109,6 +109,12 @@ def _has_hardware_id(item: Joystick | KnownDevice) -> bool:
 def _normalize_device_color(color_id: str) -> str:
     color_id = _DEVICE_COLOR_ALIASES.get(color_id, color_id)
     return color_id if color_id in _DEVICE_COLOR_IDS else _DEFAULT_DEVICE_COLOR
+
+
+def _link_markup(url: str) -> str:
+    """Devuelve la URL como enlace Pango (azul y subrayado)."""
+    escaped = markup_escape(url)
+    return f'<a href="{escaped}">{escaped}</a>'
 
 
 class _PresetError(Exception):
@@ -239,17 +245,19 @@ class DeviceManager(Gtk.Box):
         self._steam_subtitle = tr(
             "Añade las reglas udev de Valve para usar Steam Input y "
             "SteamVR. · {url} (MIT)",
-            url=STEAM_DEVICES_URL,
+            url=_link_markup(STEAM_DEVICES_URL),
         )
         self.steam_switch = Adw.SwitchRow(
             title=tr("steam-devices"),
             subtitle=self._steam_subtitle,
         )
+        self.steam_switch.set_use_markup(True)
         self.steam_switch.connect(
             "notify::active", self._on_steam_toggled
         )
         self.steam_switch.add_css_class("device-card")
         self._add_preset_update_button(self.steam_switch, STEAM)
+        self._enable_subtitle_links(self.steam_switch)
         self.external_group.add(self.steam_switch)
 
         self.gdu_switch = Adw.SwitchRow(
@@ -257,12 +265,14 @@ class DeviceManager(Gtk.Box):
             subtitle=tr(
                 "Añade las reglas udev del repositorio de Fabian Bornschein "
                 "fabiscafe/game-devices-udev (MIT) · {url}",
-                url=GAME_DEVICES_URL,
+                url=_link_markup(GAME_DEVICES_URL),
             ),
         )
+        self.gdu_switch.set_use_markup(True)
         self.gdu_switch.connect("notify::active", self._on_gdu_toggled)
         self.gdu_switch.add_css_class("device-card")
         self._add_preset_update_button(self.gdu_switch, GAME_DEVICES)
+        self._enable_subtitle_links(self.gdu_switch)
         self.external_group.add(self.gdu_switch)
 
         self.blacklist_switch = Adw.SwitchRow(
@@ -271,9 +281,10 @@ class DeviceManager(Gtk.Box):
                 "Evita que teclados, ratones, tabletas y controladores de "
                 "LED que el kernel expone como joysticks aparezcan como "
                 "mandos. Dominio público · {url}",
-                url=JOYSTICK_BLACKLIST_URL,
+                url=_link_markup(JOYSTICK_BLACKLIST_URL),
             ),
         )
+        self.blacklist_switch.set_use_markup(True)
         self.blacklist_switch.connect(
             "notify::active", self._on_blacklist_toggled
         )
@@ -281,6 +292,7 @@ class DeviceManager(Gtk.Box):
         self._add_preset_update_button(
             self.blacklist_switch, JOYSTICK_BLACKLIST
         )
+        self._enable_subtitle_links(self.blacklist_switch)
         self.external_group.add(self.blacklist_switch)
 
         self.append(self.external_group)
@@ -472,6 +484,37 @@ class DeviceManager(Gtk.Box):
                 self._blacklist_rule_count, self._blacklist_rule_total
             )
         )
+
+    @staticmethod
+    def _find_subtitle_label(row: Adw.ActionRow) -> Gtk.Label | None:
+        """Busca el subtítulo de una fila para poder activar sus enlaces."""
+
+        def walk(widget: Gtk.Widget) -> Gtk.Label | None:
+            if (
+                isinstance(widget, Gtk.Label)
+                and "subtitle" in widget.get_css_classes()
+            ):
+                return widget
+            child = widget.get_first_child()
+            while child is not None:
+                found = walk(child)
+                if found is not None:
+                    return found
+                child = child.get_next_sibling()
+            return None
+
+        return walk(row)
+
+    def _enable_subtitle_links(self, row: Adw.ActionRow) -> None:
+        label = self._find_subtitle_label(row)
+        if label is not None:
+            label.connect("activate-link", self._activate_subtitle_link)
+
+    def _activate_subtitle_link(self, _label: Gtk.Label, uri: str) -> bool:
+        """Abre el enlace con el navegador del sistema."""
+        launcher = Gtk.UriLauncher.new(uri)
+        launcher.launch(self.get_root(), None, None)
+        return True
 
     def _add_preset_update_button(
         self, row: Adw.SwitchRow, presets: tuple[Preset, ...]
