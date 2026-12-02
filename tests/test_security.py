@@ -12,17 +12,18 @@ from udev_rule_generator.presets import (
 
 
 class RuleValidationTests(unittest.TestCase):
-    def test_bundled_rules_are_valid(self) -> None:
+    def test_preset_headers_point_to_the_upstream_project(self) -> None:
         for preset in PRESETS:
-            content = build_preset_content(preset)
-            if preset.category == "steam":
-                self.assertIn("ValveSoftware/steam-devices", content)
-            elif preset.category == "joystick-blacklist":
-                self.assertIn(
-                    "denilsonsa/udev-joystick-blacklist", content
-                )
-            else:
-                self.assertIn("fabiscafe/game-devices-udev", content)
+            content = build_preset_content(preset, 'KERNEL=="input*", MODE="0660"\n')
+            expected = {
+                "steam": "ValveSoftware/steam-devices",
+                "joystick-blacklist": "denilsonsa/udev-joystick-blacklist",
+            }.get(preset.category, "fabiscafe/game-devices-udev")
+            self.assertIn(expected, content)
+
+    def test_preset_urls_are_https(self) -> None:
+        for preset in PRESETS:
+            self.assertTrue(preset.url.startswith("https://"))
 
     def test_rejects_unexpected_run_command(self) -> None:
         with self.assertRaises(ValueError):

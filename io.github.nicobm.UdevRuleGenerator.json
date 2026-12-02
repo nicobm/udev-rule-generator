@@ -9,7 +9,7 @@
         "--device=input",
         "--device=dri",
         "--talk-name=org.freedesktop.Flatpak",
-        "--unshare=network"
+        "--share=network"
     ],
     "modules": [
         {

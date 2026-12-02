@@ -36,11 +36,6 @@ udev-rule-generator-gui = "gui.main:main"
 packages = ["udev_rule_generator", "gui"]
 
 [tool.setuptools.package-data]
-udev_rule_generator = [
-    "data/presets/*.rules",
-    "data/presets/LICENSE.steam-devices",
-    "data/presets/LICENSE.game-devices-udev",
-]
 gui = [
     "data/*.desktop",
     "data/*.metainfo.xml",

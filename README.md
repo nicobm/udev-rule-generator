@@ -22,7 +22,8 @@ GitHub does not play repository `.webm` files inline, so the preview above is
 an animated GIF. The full recording is available in
 [`docs/demo.webm`](docs/demo.webm).
 
-Three optional rule packages are bundled as reviewed snapshots:
+Three optional rule packages can be downloaded from their upstream projects
+when you enable them:
 
 - **[steam-devices](https://github.com/ValveSoftware/steam-devices/)** from
   Valve.
@@ -516,7 +517,9 @@ udev mark the device as a joystick.
 
 The application can install three optional external packages. None is
 installed automatically: each one has its own switch under **External rules**
-and can also be installed from the CLI with `--presets`.
+and can also be installed from the CLI with `--presets`. The rules are
+downloaded from their upstream project when you enable the switch, and the
+refresh icon next to each switch checks that package for updates.
 
 | Package | Installed files | What it does | License |
 | --- | --- | --- | --- |
@@ -615,28 +618,30 @@ flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --p
 
 ### How the external files are sourced
 
-The application **does not download rules at runtime**. It ships reviewed
-copies in `udev_rule_generator/data/presets/`, so Flatpak builds stay offline
-and the installed files are reproducible.
+The application **downloads each package from its upstream project** when you
+turn its switch on or ask for an update. Nothing is downloaded when the app
+starts, and no rule copies ship inside the application.
 
-To refresh the snapshots during development:
+To update a package that is already installed:
 
-```bash
-python3 tools/update_presets.py --check
-python3 tools/update_presets.py
-git diff udev_rule_generator/data/presets
-```
+- The refresh icon next to each **External rules** switch updates only that
+  package.
+- **Update external rules** in the main menu updates every package whose
+  switch is on.
 
-The updater downloads only allowlisted files from
-[GitHub](https://github.com/ValveSoftware/steam-devices/),
+Downloads use HTTPS and only from allowlisted hosts
+([GitHub](https://github.com/ValveSoftware/steam-devices/),
 [Codeberg](https://codeberg.org/fabiscafe/game-devices-udev), and
-[GitHub](https://github.com/denilsonsa/udev-joystick-blacklist) over HTTPS. It
-rejects unexpected filenames, oversized or binary content, and any `RUN`,
-`PROGRAM`, or `IMPORT` directive except the reviewed Valve/fabiscafe `udevadm`
-command. The bundled snapshots are validated again when the app builds the
-install payload, so a compromised upstream file cannot add arbitrary command
-execution without changing the reviewed allowlist. The updater never executes
-downloaded content; it only validates and writes text.
+[GitHub](https://github.com/denilsonsa/udev-joystick-blacklist)). Files are
+rejected when they are binary, oversized, or contain `RUN`, `PROGRAM`, or
+`IMPORT` directives other than the reviewed Valve `udevadm` command, so a
+compromised upstream file cannot add arbitrary command execution.
+
+When the downloaded rules are identical to the installed ones nothing is
+written and no password is requested. Otherwise every changed file is
+installed in a single authentication prompt. Without an internet connection
+the switch goes back to its previous state, the app shows which package could
+not be downloaded, and the CLI reports the same error.
 
 Review and test the diff before committing it. Valve's
 [steam-devices](https://github.com/ValveSoftware/steam-devices/) and Fabian
@@ -765,7 +770,7 @@ udev_rule_generator/
   cli.py          # terminal UI and arguments
   devices.py      # detection and grouping via udevadm/procfs
   rules.py        # rule generation and validation
-  presets.py      # bundled steam-devices, game-devices-udev, and blacklist
+  presets.py      # downloaded steam-devices, game-devices-udev, and blacklist
   privileged.py   # pkexec, installation, and udev reload
   installed.py    # reading managed rules
   known.py        # saved devices and their latest rule
@@ -781,8 +786,6 @@ gui/
   hidden_dialog.py   # restore hidden saved devices
   installed_dialog.py
   data/           # .desktop, metainfo, and icon
-tools/
-  update_presets.py  # refresh the bundled external rule snapshots
 tests/
 ```
 

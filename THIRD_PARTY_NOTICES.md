@@ -9,8 +9,9 @@ The `60-steam-input.rules` and `60-steam-vr.rules` files come from
 - License: MIT
 - Copyright: 2018 Valve Software
 
-They are included unchanged. The application offers them as an optional
-source; they are not installed by default.
+They are not bundled with the application: it downloads them from the
+upstream project over HTTPS when the user enables that optional source, and
+installs them only after validating the downloaded text.
 
 ## game-devices-udev
 
@@ -21,7 +22,8 @@ The `*-gdu.rules` files come from **game-devices-udev** by Fabian Bornschein
 - License: MIT
 - Copyright: 2017-2026 Fabian Bornschein
 
-They are included as an optional source; they are not installed by default.
+They are downloaded from the upstream project when the user enables that
+optional source; they are not installed by default.
 
 ## udev-joystick-blacklist
 
@@ -31,10 +33,10 @@ The `after_kernel_4_9/51-these-are-not-joysticks.rules` file comes from
 - GitHub: https://github.com/denilsonsa/udev-joystick-blacklist
 - License: Public domain
 
-It is included unchanged (with only the installation filename changed by the
-application). It is offered as an optional source; it is not installed by
-default. The upstream project states that it is released into the public
-domain, without warranty.
+It is downloaded unchanged (with only the installation filename changed by the
+application) from the upstream project when the user enables that optional
+source; it is not installed by default. The upstream project states that it is
+released into the public domain, without warranty.
 
 ## MIT license
 

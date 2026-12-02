@@ -7,11 +7,13 @@ from unittest import mock
 
 from gui.device_manager import DeviceManager, _PresetError
 from udev_rule_generator import i18n
+from udev_rule_generator.host import HostError
 from udev_rule_generator.presets import (
     GAME_DEVICES,
     JOYSTICK_BLACKLIST,
     STEAM,
-    read_preset_text,
+    PresetOfflineError,
+    build_preset_content,
 )
 
 
@@ -133,30 +135,141 @@ class PresetFailureHandlerTests(unittest.TestCase):
         self.assertEqual(body, "otro error")
 
 
-class MissingPresetFileTests(unittest.TestCase):
-    def test_reports_the_missing_file(self) -> None:
-        with mock.patch(
-            "udev_rule_generator.presets._preset_dir"
-        ) as preset_dir:
-            preset_dir.return_value.joinpath.return_value.read_text.side_effect = (
-                FileNotFoundError(2, "No such file or directory")
-            )
-            with self.assertRaises(OSError) as context:
-                read_preset_text(STEAM[0])
-        message = str(context.exception)
-        self.assertIn(STEAM[0].source, message)
-        self.assertIn("No such file or directory", message)
-
-    def test_failure_message_is_translated(self) -> None:
+class PresetErrorMessageTests(unittest.TestCase):
+    def test_download_failure_message_is_translated(self) -> None:
         text = (
-            "No se pudieron leer las reglas incluidas de {name}, así que el "
+            "No se pudieron descargar las reglas de {name}, así que el "
             "interruptor volvió a su estado anterior y no se modificó el "
             "sistema.\n\nDetalle: {error}"
         )
         with mock.patch.object(i18n, "LANGUAGE", "en"):
             translated = i18n.tr(text, name="steam-devices", error="boom")
-        self.assertIn("bundled steam-devices rules", translated)
+        self.assertIn(
+            "steam-devices rules could not be downloaded", translated
+        )
         self.assertIn("Details: boom", translated)
+
+
+_RULE_TEXT = 'KERNEL=="input*", MODE="0660", TAG+="uaccess"\n'
+
+
+class _UpdateStub:
+    """Estado mínimo para probar el trabajador de actualizaciones."""
+
+    def __init__(self, installed: dict[str, str] | None = None) -> None:
+        installed = installed or {}
+        self.host = mock.Mock()
+
+        def read_text(path: str) -> str:
+            name = path.rsplit("/", 1)[-1]
+            if name not in installed:
+                raise HostError("no está instalado")
+            return installed[name]
+
+        self.host.read_text.side_effect = read_text
+        self._steam_installed = False
+        self._gdu_installed = False
+        self._blacklist_installed = False
+
+    _active_preset_groups = DeviceManager._active_preset_groups
+
+    def _set_status(self, message: str) -> bool:
+        return False
+
+    def _update_presets_finished(self, count: int) -> bool:
+        return False
+
+    def _update_presets_failed(self, message: str, offline: bool) -> bool:
+        return False
+
+
+class PresetUpdateTests(unittest.TestCase):
+    def _run_worker(self, groups, downloaded, installed):
+        calls: list[tuple] = []
+
+        def idle_add(callback, *args):
+            calls.append((callback.__name__, args))
+            return False
+
+        stub = _UpdateStub(installed)
+        with (
+            mock.patch(
+                "gui.device_manager.fetch_preset_group",
+                return_value=downloaded,
+            ),
+            mock.patch("gui.device_manager.apply_rule_changes") as apply,
+            mock.patch(
+                "gui.device_manager.GLib.idle_add",
+                side_effect=idle_add,
+            ),
+        ):
+            DeviceManager._update_presets_worker(stub, groups)
+        return calls, apply
+
+    def test_updates_only_installed_groups(self) -> None:
+        stub = _UpdateStub()
+        stub._steam_installed = True
+        stub._blacklist_installed = True
+        self.assertEqual(
+            DeviceManager._active_preset_groups(stub),
+            (STEAM, JOYSTICK_BLACKLIST),
+        )
+
+    def test_unchanged_rules_do_not_ask_for_a_password(self) -> None:
+        desired = build_preset_content(STEAM[0], _RULE_TEXT)
+        calls, apply = self._run_worker(
+            (STEAM,),
+            {STEAM[0].install_name: desired},
+            {STEAM[0].install_name: desired},
+        )
+        apply.assert_not_called()
+        self.assertEqual(calls[-1], ("_update_presets_finished", (0,)))
+
+    def test_changed_rules_install_once_with_every_file(self) -> None:
+        desired = {
+            preset.install_name: build_preset_content(preset, _RULE_TEXT)
+            for preset in STEAM
+        }
+        calls, apply = self._run_worker((STEAM,), desired, {})
+        apply.assert_called_once()
+        files = apply.call_args.args[1]
+        self.assertEqual(set(files), set(desired))
+        self.assertEqual(apply.call_args.kwargs["trigger"], "change")
+        self.assertEqual(
+            calls[-1], ("_update_presets_finished", (len(desired),))
+        )
+
+    def test_game_devices_trigger_usb_reauth(self) -> None:
+        desired = {
+            preset.install_name: build_preset_content(preset, _RULE_TEXT)
+            for preset in (GAME_DEVICES[0],)
+        }
+        _, apply = self._run_worker((GAME_DEVICES,), desired, {})
+        self.assertEqual(apply.call_args.kwargs["trigger"], "add")
+
+    def test_offline_update_reports_the_error(self) -> None:
+        calls: list[tuple] = []
+
+        def idle_add(callback, *args):
+            calls.append((callback.__name__, args))
+            return False
+
+        with (
+            mock.patch(
+                "gui.device_manager.fetch_preset_group",
+                side_effect=PresetOfflineError("sin internet"),
+            ),
+            mock.patch("gui.device_manager.apply_rule_changes") as apply,
+            mock.patch(
+                "gui.device_manager.GLib.idle_add",
+                side_effect=idle_add,
+            ),
+        ):
+            DeviceManager._update_presets_worker(_UpdateStub(), (STEAM,))
+        apply.assert_not_called()
+        self.assertEqual(
+            calls[-1], ("_update_presets_failed", ("sin internet", True))
+        )
 
 
 if __name__ == "__main__":

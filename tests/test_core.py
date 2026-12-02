@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import socket
 import unittest
+import urllib.error
+import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 from udev_rule_generator.devices import (
     Joystick,
@@ -19,13 +23,22 @@ from udev_rule_generator.devices import (
 from udev_rule_generator.host import HostError
 from udev_rule_generator.installed import _parse_header
 from udev_rule_generator.presets import (
+    ALLOWED_HOSTS,
     GAME_DEVICES,
     JOYSTICK_BLACKLIST,
+    MAX_DOWNLOAD_BYTES,
     PRESETS,
     STEAM,
+    Preset,
+    PresetDownloadError,
+    PresetOfflineError,
     build_preset_content,
+    fetch_preset_group,
+    fetch_preset_text,
     get_preset,
-    preset_files,
+    preset_body,
+    preset_filenames,
+    preset_is_current,
     presets_trigger,
     select_presets,
 )
@@ -254,8 +267,51 @@ class RuleTests(unittest.TestCase):
                 validate_rule_filename(bad)
 
 
+class _FakeResponse:
+    """Respuesta HTTP mínima para probar las descargas."""
+
+    def __init__(
+        self,
+        body: bytes,
+        url: str = "",
+        status: int = 200,
+    ) -> None:
+        self._body = body
+        self._url = url
+        self.status = status
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            return self._body
+        return self._body[:size]
+
+    def geturl(self) -> str:
+        return self._url
+
+    def __enter__(self) -> "_FakeResponse":
+        return self
+
+    def __exit__(self, *_exc) -> bool:
+        return False
+
+
+_STEAM_RULE = (
+    'ACTION!="remove", SUBSYSTEM=="usb", '
+    'ATTRS{idVendor}=="28de", MODE="0660", TAG+="uaccess"\n'
+)
+
+
+def _fake_urlopen(body: bytes = _STEAM_RULE.encode(), url: str | None = None):
+    def urlopen(request, **_options):
+        return _FakeResponse(
+            body, url=url or request.full_url
+        )
+
+    return urlopen
+
+
 class PresetTests(unittest.TestCase):
-    def test_presets_are_packaged(self) -> None:
+    def test_presets_are_defined(self) -> None:
         self.assertEqual(len(STEAM), 2)
         self.assertEqual(len(GAME_DEVICES), 28)
         self.assertEqual(len(JOYSTICK_BLACKLIST), 1)
@@ -268,29 +324,138 @@ class PresetTests(unittest.TestCase):
             PRESETS, STEAM + GAME_DEVICES + JOYSTICK_BLACKLIST
         )
 
+    def test_preset_urls_are_allowed_https_sources(self) -> None:
+        for preset in PRESETS:
+            parsed = urllib.parse.urlparse(preset.url)
+            self.assertEqual(parsed.scheme, "https")
+            self.assertIn(parsed.hostname, ALLOWED_HOSTS)
+
     def test_preset_content_has_upstream_source(self) -> None:
-        steam = build_preset_content(get_preset("steam-input"))
-        gdu = build_preset_content(get_preset("8bitdo"))
-        blacklist = build_preset_content(get_preset("joystick-blacklist"))
+        steam = build_preset_content(get_preset("steam-input"), _STEAM_RULE)
+        gdu = build_preset_content(get_preset("8bitdo"), _STEAM_RULE)
+        blacklist = build_preset_content(
+            get_preset("joystick-blacklist"), _STEAM_RULE
+        )
         self.assertIn("ValveSoftware/steam-devices", steam)
         self.assertIn("fabiscafe/game-devices-udev", gdu)
         self.assertIn("denilsonsa/udev-joystick-blacklist", blacklist)
         self.assertIn("Public domain", blacklist)
+        self.assertIn(preset_body(steam).strip(), _STEAM_RULE.strip())
 
-    def test_blacklist_covers_the_asrock_led_controller(self) -> None:
-        content = build_preset_content(get_preset("joystick-blacklist"))
-        self.assertIn('ATTRS{idVendor}=="26ce"', content)
-        self.assertIn('ATTRS{idProduct}=="01a2"', content)
+    def test_preset_body_ignores_the_header(self) -> None:
+        preset = get_preset("steam-input")
+        current = build_preset_content(preset, _STEAM_RULE)
+        older = build_preset_content(preset, _STEAM_RULE)
+        self.assertTrue(preset_is_current(current, older))
+        changed = build_preset_content(
+            preset, _STEAM_RULE + 'KERNEL=="input*", MODE="0660"\n'
+        )
+        self.assertFalse(preset_is_current(current, changed))
+        self.assertFalse(preset_is_current(None, current))
 
-    def test_preset_files(self) -> None:
-        files = preset_files(PRESETS)
-        self.assertEqual(len(files), len(PRESETS))
-        self.assertIn("71-steam-input.rules", files)
-        self.assertIn("71-steam-vr.rules", files)
-        self.assertIn("71-8bitdo-gdu.rules", files)
-        self.assertIn("65-these-are-not-joysticks.rules", files)
-        for filename in files:
+    def test_legacy_header_is_ignored(self) -> None:
+        preset = get_preset("steam-input")
+        legacy = (
+            "# Instalado por udev-rule-generator 1.17.7\n"
+            "# Preconfigurada: Steam Input (Valve)\n"
+            "# Origen: https://github.com/ValveSoftware/steam-devices (MIT)\n"
+            "# Archivo original: 60-steam-input.rules\n"
+            f"{_STEAM_RULE}"
+        )
+        current = build_preset_content(preset, _STEAM_RULE)
+        self.assertTrue(preset_is_current(legacy, current))
+
+    def test_preset_filenames_do_not_download(self) -> None:
+        with mock.patch(
+            "udev_rule_generator.presets.fetch_preset_text"
+        ) as fetch:
+            names = preset_filenames(PRESETS)
+        fetch.assert_not_called()
+        self.assertEqual(len(names), len(PRESETS))
+        self.assertIn("71-steam-input.rules", names)
+        self.assertIn("71-8bitdo-gdu.rules", names)
+        self.assertIn("65-these-are-not-joysticks.rules", names)
+        for filename in names:
             validate_rule_filename(filename)
+
+    def test_fetch_preset_text(self) -> None:
+        with mock.patch(
+            "udev_rule_generator.presets.urllib.request.urlopen",
+            side_effect=_fake_urlopen(),
+        ):
+            text = fetch_preset_text(STEAM[0])
+        self.assertEqual(text, _STEAM_RULE)
+
+    def test_offline_is_reported(self) -> None:
+        error = urllib.error.URLError(socket.gaierror(-3, "Temporary failure"))
+        with mock.patch(
+            "udev_rule_generator.presets.urllib.request.urlopen",
+            side_effect=error,
+        ):
+            with self.assertRaises(PresetOfflineError):
+                fetch_preset_text(STEAM[0])
+
+    def test_http_error_is_reported(self) -> None:
+        error = urllib.error.HTTPError(
+            STEAM[0].url, 404, "Not Found", None, None
+        )
+        with mock.patch(
+            "udev_rule_generator.presets.urllib.request.urlopen",
+            side_effect=error,
+        ):
+            with self.assertRaises(PresetDownloadError) as context:
+                fetch_preset_text(STEAM[0])
+        self.assertIn("404", str(context.exception))
+
+    def test_redirect_to_another_host_is_rejected(self) -> None:
+        with mock.patch(
+            "udev_rule_generator.presets.urllib.request.urlopen",
+            side_effect=_fake_urlopen(url="https://evil.example/rule"),
+        ):
+            with self.assertRaises(PresetDownloadError):
+                fetch_preset_text(STEAM[0])
+
+    def test_oversized_file_is_rejected(self) -> None:
+        with mock.patch(
+            "udev_rule_generator.presets.urllib.request.urlopen",
+            side_effect=_fake_urlopen(b"#" * (MAX_DOWNLOAD_BYTES + 1)),
+        ):
+            with self.assertRaises(PresetDownloadError):
+                fetch_preset_text(STEAM[0])
+
+    def test_executable_rule_is_rejected(self) -> None:
+        payload = 'KERNEL=="input*", RUN+="/bin/sh -c whoami"\n'
+        with mock.patch(
+            "udev_rule_generator.presets.urllib.request.urlopen",
+            side_effect=_fake_urlopen(payload.encode()),
+        ):
+            with self.assertRaises(PresetDownloadError):
+                fetch_preset_text(STEAM[0])
+
+    def test_preset_from_other_scheme_is_rejected(self) -> None:
+        preset = Preset(
+            id="evil",
+            title="Evil",
+            description="",
+            source="evil.rules",
+            install_name="71-evil.rules",
+            url="http://raw.githubusercontent.com/evil/evil.rules",
+        )
+        with self.assertRaises(PresetDownloadError):
+            fetch_preset_text(preset)
+
+    def test_fetch_preset_group_builds_every_file(self) -> None:
+        with mock.patch(
+            "udev_rule_generator.presets.urllib.request.urlopen",
+            side_effect=_fake_urlopen(),
+        ):
+            files = fetch_preset_group(STEAM)
+        self.assertEqual(len(files), len(STEAM))
+        for preset in STEAM:
+            content = files[preset.install_name]
+            self.assertIn("udev-rule-generator", content)
+            self.assertFalse(preset_is_current(None, content))
+            self.assertEqual(preset_body(content).strip(), _STEAM_RULE.strip())
 
     def test_presets_use_expected_trigger(self) -> None:
         self.assertEqual(presets_trigger(STEAM), "change")

@@ -63,6 +63,7 @@ class Application(Adw.Application):
     def _add_actions(self) -> None:
         actions = (
             ("refresh", self._on_refresh),
+            ("update", self._on_update_presets),
             ("export", self._on_export),
             ("import", self._on_import),
             ("hidden", self._on_hidden),
@@ -95,6 +96,10 @@ class Application(Adw.Application):
     def _on_refresh(self, _action, _parameter) -> None:
         if self.window is not None:
             self.window.refresh(silent=True)
+
+    def _on_update_presets(self, _action, _parameter) -> None:
+        if self.window is not None:
+            self.window.update_presets()
 
     def _on_export(self, _action, _parameter) -> None:
         if self.window is not None:

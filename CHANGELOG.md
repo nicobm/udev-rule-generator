@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Downloads each external rule package from its upstream project when its
+  switch is turned on. The repository no longer ships copies of the rules.
+- Adds **Update external rules** to the main menu, which refreshes only the
+  packages whose switch is on, and a refresh icon next to each **External
+  rules** switch that updates that package alone.
+- Skips the authentication prompt when the downloaded rules are identical to
+  the installed ones, and installs every changed file in a single prompt
+  otherwise.
+- Detects a missing internet connection, reports which package could not be
+  downloaded, and puts the switch back in its previous state. The CLI reports
+  the same error.
+
 ## 1.17.7 - 2026-12-02
 
 - Embeds the GUI stylesheet in `gui/style.py` and drops `gui/style.css`, so the

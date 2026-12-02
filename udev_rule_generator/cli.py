@@ -22,7 +22,8 @@ from .userconfig import device_identity
 from .presets import (
     STEAM,
     Preset,
-    preset_files,
+    PresetDownloadError,
+    fetch_preset_group,
     presets_trigger,
     select_presets,
 )
@@ -891,11 +892,16 @@ def _install_presets(
     if not presets:
         print(colors.yellow(tr("No se seleccionó ninguna regla.")))
         return 0
-    files = preset_files(presets)
     print()
     print(colors.bold(tr("Se instalarán:")))
     for preset in presets:
         print(f"  · {preset.install_name}  ({preset.title})")
+    print(colors.dim(tr("Descargando desde el origen de cada regla…")))
+    try:
+        files = fetch_preset_group(presets)
+    except PresetDownloadError as exc:
+        print(colors.red(tr("error: {error}", error=exc)), file=sys.stderr)
+        return 1
     return _confirm_and_install(
         host,
         files,

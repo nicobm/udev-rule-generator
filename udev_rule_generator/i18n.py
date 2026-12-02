@@ -225,15 +225,67 @@ _EN.update(
             "Could not apply the changes"
         ),
         "No se pudieron instalar las reglas": "Could not install the rules",
-        "No se pudieron leer las reglas incluidas de {name}, así que el "
+        "No se pudieron descargar las reglas de {name}, así que el "
         "interruptor volvió a su estado anterior y no se modificó el sistema."
         "\n\nDetalle: {error}": (
-            "The bundled {name} rules could not be read, so the switch went "
+            "The {name} rules could not be downloaded, so the switch went "
             "back to its previous state and the system was not modified."
             "\n\nDetails: {error}"
         ),
-        "No se pudo leer el archivo incluido {name}: {error}": (
-            "Could not read the bundled file {name}: {error}"
+        "El origen de {name} no es un servidor HTTPS permitido.": (
+            "The source of {name} is not an allowed HTTPS server."
+        ),
+        "El servidor redirigió {name} a un origen no permitido.": (
+            "The server redirected {name} to a source that is not allowed."
+        ),
+        "El servidor respondió {code} al descargar {name}.": (
+            "The server answered {code} while downloading {name}."
+        ),
+        "No hay conexión a internet para descargar {name}.": (
+            "There is no internet connection to download {name}."
+        ),
+        "No se pudo contactar el servidor para descargar {name}: {error}": (
+            "Could not reach the server to download {name}: {error}"
+        ),
+        "El servidor no respondió a tiempo al descargar {name}.": (
+            "The server did not answer in time while downloading {name}."
+        ),
+        "No se pudo descargar {name}: {error}": (
+            "Could not download {name}: {error}"
+        ),
+        "El archivo {name} supera el tamaño máximo permitido.": (
+            "The file {name} is larger than the allowed maximum."
+        ),
+        "El archivo {name} no es texto UTF-8 válido.": (
+            "The file {name} is not valid UTF-8 text."
+        ),
+        "Buscar actualizaciones de {name}": "Check {name} for updates",
+        "udev-joystick-blacklist": "udev-joystick-blacklist",
+        "Paquetes opcionales de reglas udev. Se descargan de su proyecto "
+        "original al activarlos.": (
+            "Optional udev rule packages. They are downloaded from their "
+            "original project when enabled."
+        ),
+        "No hay reglas externas activadas.": (
+            "There are no external rules enabled."
+        ),
+        "Descargando reglas externas…": "Downloading external rules…",
+        "Las reglas externas ya están actualizadas.": (
+            "The external rules are already up to date."
+        ),
+        "Reglas externas actualizadas (1 archivo).": (
+            "External rules updated (1 file)."
+        ),
+        "Reglas externas actualizadas ({count} archivos).": (
+            "External rules updated ({count} files)."
+        ),
+        "Sin conexión a internet": "No internet connection",
+        "No se pudieron actualizar las reglas externas": (
+            "Could not update the external rules"
+        ),
+        "Actualizar reglas externas": "Update external rules",
+        "Descargando desde el origen de cada regla…": (
+            "Downloading from each rule's source…"
         ),
         "No se pudo aplicar el cambio, así que los interruptores de reglas "
         "externas volvieron a su estado anterior.\n\nDetalle: {error}": (
