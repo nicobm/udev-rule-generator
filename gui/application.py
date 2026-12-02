@@ -135,7 +135,6 @@ class Application(Adw.Application):
                 "version": __version__,
                 "developers": ["Nicolás (nicobm)"],
                 "copyright": "© 2026 Nicolás",
-                "website": PROJECT_URL,
                 "issue_url": ISSUE_URL,
                 "comments": tr(APP_SUMMARY),
             }
