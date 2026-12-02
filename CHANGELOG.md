@@ -943,5 +943,5 @@ First production release.
 - CLI interactiva y comandos no interactivos (`--list`, `--device`,
   `--presets`, `--installed`, `--remove`).
 - GUI GTK4/libadwaita en el directorio `gui/`.
-- Manifiesto Flatpak para GNOME 51 y wrapper `build-flatpak.sh` con toolbox.
+- Manifiesto Flatpak para GNOME 51 y wrapper de compilación con toolbox.
 - Pruebas unitarias con fixtures de udev y `/proc`.

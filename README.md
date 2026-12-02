@@ -127,11 +127,13 @@ Debian/Ubuntu equivalents are `python3-gi`, `gir1.2-gtk-4.0`,
 
 ```bash
 # Installs the Python package with pip --user, plus the .desktop file and icon.
-bash install-native.sh
+python install-native.py
 
 udev-rule-generator --list
 udev-rule-generator --gui
 ```
+
+If your system only provides `python3`, run `python3 install-native.py`.
 
 You can also run the GUI directly from the repository:
 
@@ -426,11 +428,27 @@ The manifest is at the repository root:
 io.github.nicobm.UdevRuleGenerator.json
 ```
 
-Build and install:
+Build and install it with:
 
 ```bash
 python build-flatpak.py
 ```
+
+Then run the GUI:
+
+```bash
+flatpak run io.github.nicobm.UdevRuleGenerator
+```
+
+Or use the CLI:
+
+```bash
+flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator
+flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --list
+```
+
+If your system does not provide the `python` command, use
+`python3 build-flatpak.py`.
 
 The script:
 
@@ -441,14 +459,6 @@ The script:
 4. Builds with `flatpak-builder` and exports to `repo/`.
 5. Installs from the local `udev-rule-generator-local` remote and leaves that
    remote disabled.
-
-Run:
-
-```bash
-flatpak run io.github.nicobm.UdevRuleGenerator
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --list
-```
 
 The manifest is intentionally minimal:
 
