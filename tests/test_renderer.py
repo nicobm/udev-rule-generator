@@ -33,8 +33,13 @@ class RendererTests(unittest.TestCase):
         self.root = Path(self._temp.name)
         self.drm = self.root / "drm"
         self.dev = self.root / "dri"
+        self.icd = self.root / "icd"
         self.drm.mkdir()
         self.dev.mkdir()
+        self.icd.mkdir()
+
+    def _lavapipe(self) -> None:
+        (self.icd / "lvp_icd.x86_64.json").write_text("{}", encoding="utf-8")
 
     def _card(self, driver: str, name: str = "card0") -> None:
         device = self.drm / name / "device"
@@ -50,13 +55,33 @@ class RendererTests(unittest.TestCase):
         self._card("qxl")
         self.assertFalse(hardware_acceleration_possible(self.drm, self.dev))
 
-    def test_qxl_forces_cairo_even_with_a_stale_render_node(self) -> None:
+    def test_qxl_without_lavapipe_uses_cairo(self) -> None:
         self._card("qxl")
         self._render_node()
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
-            self.assertTrue(select_software_renderer(self.drm, self.dev))
+            self.assertTrue(
+                select_software_renderer(self.drm, self.dev, icd_dirs=())
+            )
             self.assertEqual(os.environ["GSK_RENDERER"], "cairo")
+
+    def test_qxl_uses_lavapipe_vulkan(self) -> None:
+        self._card("qxl")
+        self._render_node()
+        self._lavapipe()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GSK_RENDERER", None)
+            os.environ.pop("VK_ICD_FILENAMES", None)
+            self.assertTrue(
+                select_software_renderer(
+                    self.drm, self.dev, icd_dirs=(self.icd,)
+                )
+            )
+            self.assertEqual(os.environ["GSK_RENDERER"], "vulkan")
+            self.assertEqual(
+                os.environ["VK_ICD_FILENAMES"],
+                str(self.icd / "lvp_icd.x86_64.json"),
+            )
 
     def test_gpu_with_render_node_keeps_gtk_default(self) -> None:
         self._card("amdgpu")
@@ -64,7 +89,11 @@ class RendererTests(unittest.TestCase):
         self.assertTrue(hardware_acceleration_possible(self.drm, self.dev))
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
-            self.assertFalse(select_software_renderer(self.drm, self.dev))
+            self.assertFalse(
+                select_software_renderer(
+                    self.drm, self.dev, icd_dirs=(self.icd,)
+                )
+            )
             self.assertNotIn("GSK_RENDERER", os.environ)
 
     def test_gpu_without_render_node_falls_back(self) -> None:
@@ -74,32 +103,62 @@ class RendererTests(unittest.TestCase):
     def test_no_drm_at_all_falls_back(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
-            self.assertTrue(select_software_renderer(self.drm, self.dev))
+            self.assertTrue(
+                select_software_renderer(self.drm, self.dev, icd_dirs=())
+            )
             self.assertEqual(os.environ["GSK_RENDERER"], "cairo")
 
     def test_existing_renderer_choice_is_respected(self) -> None:
         self._card("qxl")
         with mock.patch.dict(os.environ, {"GSK_RENDERER": "gl"}, clear=False):
-            self.assertFalse(select_software_renderer(self.drm, self.dev))
+            self.assertFalse(
+                select_software_renderer(
+                    self.drm, self.dev, icd_dirs=(self.icd,)
+                )
+            )
             self.assertEqual(os.environ["GSK_RENDERER"], "gl")
 
-    def test_failed_gl_probe_forces_cairo_on_virtual_gpu(self) -> None:
+    def test_failed_gl_probe_uses_cairo_without_lavapipe(self) -> None:
         self._card("virtio-pci")
         self._render_node()
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
             self.assertTrue(
-                check_gl_and_fall_back(_Display(result=False), self.drm)
+                check_gl_and_fall_back(
+                    _Display(result=False), self.drm, icd_dirs=()
+                )
             )
             self.assertEqual(os.environ["GSK_RENDERER"], "cairo")
 
-    def test_gl_probe_error_forces_cairo_on_virtual_gpu(self) -> None:
+    def test_failed_gl_probe_uses_lavapipe_before_cairo(self) -> None:
+        self._card("virtio-pci")
+        self._render_node()
+        self._lavapipe()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GSK_RENDERER", None)
+            os.environ.pop("VK_ICD_FILENAMES", None)
+            self.assertTrue(
+                check_gl_and_fall_back(
+                    _Display(result=False),
+                    self.drm,
+                    icd_dirs=(self.icd,),
+                )
+            )
+            self.assertEqual(os.environ["GSK_RENDERER"], "vulkan")
+            self.assertEqual(
+                os.environ["VK_ICD_FILENAMES"],
+                str(self.icd / "lvp_icd.x86_64.json"),
+            )
+
+    def test_gl_probe_error_uses_cairo_without_lavapipe(self) -> None:
         self._card("virtio-pci")
         self._render_node()
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
             display = _Display(error=RuntimeError("sin EGL"))
-            self.assertTrue(check_gl_and_fall_back(display, self.drm))
+            self.assertTrue(
+                check_gl_and_fall_back(display, self.drm, icd_dirs=())
+            )
             self.assertEqual(os.environ["GSK_RENDERER"], "cairo")
 
     def test_working_gl_keeps_gtk_default_on_virtual_gpu(self) -> None:
@@ -108,7 +167,9 @@ class RendererTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
             self.assertFalse(
-                check_gl_and_fall_back(_Display(result=True), self.drm)
+                check_gl_and_fall_back(
+                    _Display(result=True), self.drm, icd_dirs=(self.icd,)
+                )
             )
             self.assertNotIn("GSK_RENDERER", os.environ)
 
@@ -117,10 +178,13 @@ class RendererTests(unittest.TestCase):
         # prepare_gl() falla en GPUs reales; GTK todavía puede usar Vulkan.
         self._card("amdgpu")
         self._render_node()
+        self._lavapipe()
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GSK_RENDERER", None)
             self.assertFalse(
-                check_gl_and_fall_back(_Display(result=False), self.drm)
+                check_gl_and_fall_back(
+                    _Display(result=False), self.drm, icd_dirs=(self.icd,)
+                )
             )
             self.assertNotIn("GSK_RENDERER", os.environ)
 

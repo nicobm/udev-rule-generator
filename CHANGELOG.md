@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Uses Vulkan with Mesa's lavapipe in virtual machines instead of forcing the
+  Cairo renderer, and falls back to Cairo only when lavapipe is unavailable.
+- Closes the main window with `Esc`.
+
 ## 1.17.5 - 2026-11-30
 
 - Keeps the default GTK renderer on real GPUs when the runtime OpenGL probe

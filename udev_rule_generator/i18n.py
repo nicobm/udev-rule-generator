@@ -895,6 +895,9 @@ _EN.update(
             "No usable 3D acceleration was detected; "
             "using the software (Cairo) renderer."
         ),
+        "Usando Vulkan por software (lavapipe) para la interfaz.": (
+            "Using software Vulkan (lavapipe) for the interface."
+        ),
         "OpenGL no está disponible: {error}": (
             "OpenGL is not available: {error}"
         ),

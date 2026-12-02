@@ -30,6 +30,7 @@
       <li>Paquetes opcionales steam-devices y game-devices-udev.</li>
       <li>Instalación con el diálogo de autenticación de polkit de GNOME.</li>
       <li>Interfaz de terminal y aplicación GTK4/libadwaita.</li>
+      <li>Cierra la ventana principal con Esc.</li>
     </ul>
   </description>
 
@@ -54,6 +55,7 @@
       <li>Optional steam-devices and game-devices-udev packages.</li>
       <li>Installation through the GNOME polkit authentication dialog.</li>
       <li>Terminal interface and GTK4/libadwaita application.</li>
+      <li>Closes the main window with Esc.</li>
     </ul>
   </description>
 

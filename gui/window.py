@@ -27,7 +27,7 @@ from udev_rule_generator.steam import steam_running
 from udev_rule_generator.uinput import uinput_available
 
 from .device_manager import DeviceManager
-from .gi_compat import Adw, Gio, GLib, Gtk, markup_escape
+from .gi_compat import Adw, Gdk, Gio, GLib, Gtk, markup_escape
 from .test_mode import test_mode_enabled
 
 
@@ -57,6 +57,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.set_default_size(780, 760)
         self._build_ui()
         self.connect("close-request", self._on_close)
+        self._add_escape_shortcut()
 
         self._monitor = UdevMonitor(
             self.host,
@@ -753,6 +754,24 @@ class MainWindow(Adw.ApplicationWindow):
         if self._auto_refresh_source:
             GLib.source_remove(self._auto_refresh_source)
             self._auto_refresh_source = 0
+
+    def _add_escape_shortcut(self) -> None:
+        """Permite cerrar la ventana principal con Escape."""
+        controller = Gtk.EventControllerKey()
+        controller.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(controller)
+
+    def _on_key_pressed(
+        self,
+        _controller,
+        keyval: int,
+        _keycode: int,
+        _state,
+    ) -> bool:
+        if keyval != Gdk.KEY_Escape:
+            return False
+        self.close()
+        return True
 
     def _on_close(self, _window) -> bool:
         self.shutdown()

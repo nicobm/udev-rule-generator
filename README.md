@@ -104,6 +104,7 @@ hidden from the main list.
   in the main window.
 - GTK4/libadwaita GUI with automatic connection detection, Steam-aware GNOME
   notifications, and centered Pika Backup-style cards.
+- Closes the main window with `Esc`.
 - Automatic language detection for English (US/UK) and Spanish.
 - Flatpak manifest for GNOME 51 and a `build-flatpak.py` toolbox wrapper.
 - No external Python dependencies for the core.
@@ -198,6 +199,8 @@ still shown.
 ```bash
 flatpak run io.github.nicobm.UdevRuleGenerator
 ```
+
+Press `Esc` to close the main window.
 
 The main window is the device manager. It lists saved devices and any
 connected controllers that do not have a saved rule yet.
@@ -443,22 +446,24 @@ The manifest is intentionally minimal:
 
 GTK4 prefers Vulkan and OpenGL. Virtual GPUs without usable 3D support (for
 example `qxl` under GNOME Boxes/SPICE, `cirrus` or a VM without `/dev/dri`)
-make Mesa print warnings such as `ZINK: failed to choose pdev` or
+can make Mesa print warnings such as `ZINK: failed to choose pdev` or
 `egl: failed to create dri2 screen`, and the window may take a long time to
 appear or never appear at all.
 
-The application checks the DRM driver and the render node at startup. If there
-is no usable acceleration it forces the Cairo renderer (`GSK_RENDERER=cairo`),
-which works everywhere. Machines with a real GPU keep the default renderer.
+In a virtual machine the application pins the Vulkan loader to Mesa's
+lavapipe ICD (`VK_ICD_FILENAMES`) and sets `GSK_RENDERER=vulkan` before
+creating the window. Lavapipe is Vulkan by software, so it works in GNOME
+Boxes/SPICE and other VMs without depending on the host's virtual GPU drivers.
+If lavapipe is not installed, the application falls back to Cairo. Machines
+with a real GPU keep the default renderer.
 
 On virtual GPUs that expose a render node but cannot create an OpenGL context
 (for example virtio-gpu without virgl), the application also probes OpenGL
-after opening the display. That probe is deliberately limited to virtual
-drivers: on a real GPU a failed OpenGL probe is not a reason to give up
-acceleration, because GTK can still use Vulkan. This matters with Mesa 26.3,
-which stopped exposing OpenGL ES 1.x EGL configurations; GTK 4.22 requests
-them implicitly, so its OpenGL renderer fails even on fully accelerated
-hardware.
+after opening the display. If that probe fails, it tries Vulkan/lavapipe and
+only then Cairo. On a real GPU a failed OpenGL probe does not force anything:
+GTK can still use Vulkan. This matters with Mesa 26.3, which stopped exposing
+OpenGL ES 1.x EGL configurations; GTK 4.22 requests them implicitly, so its
+OpenGL renderer fails even on fully accelerated hardware.
 
 The detection only acts when `GSK_RENDERER` is not already set, so it can be
 overridden:
