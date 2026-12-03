@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
-import subprocess
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 from typing import Sequence
 
@@ -54,24 +53,24 @@ class UsbRebind:
             )
 
 
-def _usb_rebind_script(rebinds: Sequence[UsbRebind]) -> list[str]:
+def _write_sysfs(path: Path, value: str) -> None:
+    """Escribe en sysfs sin interrumpir el resto de los cambios."""
+    try:
+        path.write_text(f"{value}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _apply_usb_rebinds(rebinds: Sequence[UsbRebind]) -> None:
     """Reasocia interfaces USB en orden, para compactar los índices js."""
-    lines: list[str] = []
+    base = Path("/sys/bus/usb/drivers")
     for rebind in rebinds:
         rebind.validate()
-        driver = rebind.driver
-        interface = rebind.interface
-        lines.extend(
-            [
-                f'if [ -e "/sys/bus/usb/drivers/{driver}/{interface}" ]; then',
-                f'  echo "{interface}" > "/sys/bus/usb/drivers/{driver}/unbind"'
-                " || true",
-                f'  echo "{interface}" > "/sys/bus/usb/drivers/{driver}/bind"'
-                " || true",
-                "fi",
-            ]
-        )
-    return lines
+        device = base / rebind.driver / rebind.interface
+        if not device.exists():
+            continue
+        _write_sysfs(base / rebind.driver / "unbind", rebind.interface)
+        _write_sysfs(base / rebind.driver / "bind", rebind.interface)
 
 
 def _js_index(device: Joystick) -> int | None:
@@ -148,47 +147,36 @@ class HidBindingChange:
             )
 
 
-def _hid_binding_script(changes: Sequence[HidBindingChange]) -> list[str]:
-    """Líneas POSIX sh para desvincular/revincular drivers HID."""
-    lines: list[str] = []
+def _apply_hid_bindings(changes: Sequence[HidBindingChange]) -> None:
+    """Desvincula o revincula drivers HID según la sección Ignorados."""
+    base = Path("/sys/bus/hid")
     for change in changes:
         change.validate()
-        vendor = change.vendor_id.upper()
-        product = change.product_id.upper()
-        if change.bound:
-            driver = change.driver or "hid-generic"
-            if not _DRIVER_NAME.fullmatch(driver):
-                raise ValueError(
-                    tr("Driver HID no válido: {value!r}", value=driver)
+        pattern = f"*{change.vendor_id.upper()}:{change.product_id.upper()}*"
+        for device in base.joinpath("devices").glob(pattern):
+            driver_link = device / "driver"
+            if change.bound:
+                if driver_link.exists():
+                    continue
+                driver = change.driver or "hid-generic"
+                if not _DRIVER_NAME.fullmatch(driver):
+                    raise ValueError(
+                        tr("Driver HID no válido: {value!r}", value=driver)
+                    )
+                bind = base / "drivers" / driver / "bind"
+                if not bind.parent.is_dir():
+                    continue
+                _write_sysfs(bind, device.name)
+            else:
+                if not driver_link.exists():
+                    continue
+                driver = Path(os.path.realpath(driver_link)).name
+                if not driver:
+                    continue
+                _write_sysfs(
+                    base / "drivers" / driver / "unbind",
+                    device.name,
                 )
-            lines.extend(
-                [
-                    f'for dev in /sys/bus/hid/devices/*{vendor}:{product}*; do',
-                    '  [ -e "$dev" ] || continue',
-                    "  if [ ! -e \"$dev/driver\" ] && "
-                    f'[ -d "/sys/bus/hid/drivers/{driver}" ]; then',
-                    '    name=$(basename "$dev")',
-                    f'    echo "$name" > "/sys/bus/hid/drivers/{driver}/bind"'
-                    " || true",
-                    "  fi",
-                    "done",
-                ]
-            )
-        else:
-            lines.extend(
-                [
-                    f'for dev in /sys/bus/hid/devices/*{vendor}:{product}*; do',
-                    '  [ -e "$dev" ] || continue',
-                    '  [ -e "$dev/driver" ] || continue',
-                    '  name=$(basename "$dev")',
-                    '  driver=$(basename "$(readlink -f "$dev/driver")")',
-                    '  [ -n "$driver" ] || continue',
-                    '  echo "$name" > "/sys/bus/hid/drivers/$driver/unbind"'
-                    " || true",
-                    "done",
-                ]
-            )
-    return lines
 
 
 
@@ -204,39 +192,17 @@ class InstallResult:
     warning: str | None = None
 
 
-def _udev_reload_script(trigger: str) -> list[str]:
-    """Líneas de shell que recargan udev, sin abortar si falla."""
-    lines = [
-        "if command -v udevadm >/dev/null 2>&1; then",
-        "  udevadm control --reload-rules || true",
-    ]
-    if trigger == "add":
-        lines.append(
-            "  udevadm trigger --action=add --subsystem-match=usb --settle || true"
-        )
-        lines.append(
-            "  udevadm trigger --action=change --settle "
-            "--subsystem-match=input --subsystem-match=hidraw || true"
-        )
-    else:
-        lines.append("  udevadm trigger --action=change --settle || true")
-    lines.append("fi")
-    return lines
-
-
-def _run_udevadm_local(trigger: str) -> bool:
-    if not shutil.which("udevadm"):
+def _run_udevadm_local(host: Host, trigger: str) -> bool:
+    """Recarga udev sin privilegios intermedios; devuelve si lo logró."""
+    if not host.which("udevadm"):
         return False
     try:
-        subprocess.run(
+        host.run(
             ["udevadm", "control", "--reload-rules"],
-            check=False,
-            capture_output=True,
-            text=True,
             timeout=60,
         )
         if trigger == "add":
-            subprocess.run(
+            host.run(
                 [
                     "udevadm",
                     "trigger",
@@ -244,12 +210,9 @@ def _run_udevadm_local(trigger: str) -> bool:
                     "--subsystem-match=usb",
                     "--settle",
                 ],
-                check=False,
-                capture_output=True,
-                text=True,
                 timeout=120,
             )
-            subprocess.run(
+            host.run(
                 [
                     "udevadm",
                     "trigger",
@@ -258,25 +221,31 @@ def _run_udevadm_local(trigger: str) -> bool:
                     "--subsystem-match=input",
                     "--subsystem-match=hidraw",
                 ],
-                check=False,
-                capture_output=True,
-                text=True,
                 timeout=120,
             )
         else:
-            subprocess.run(
+            host.run(
                 ["udevadm", "trigger", "--action=change", "--settle"],
-                check=False,
-                capture_output=True,
-                text=True,
                 timeout=120,
             )
         return True
-    except (OSError, subprocess.TimeoutExpired):
+    except HostError:
         return False
 
 
-def _install_as_root(files: dict[str, str], trigger: str) -> InstallResult:
+def _restorecon(host: Host) -> None:
+    """Restaura el contexto SELinux del directorio de reglas, si aplica."""
+    if not host.which("restorecon"):
+        return
+    try:
+        host.run(["restorecon", "-F", RULES_DIR], timeout=60)
+    except HostError:
+        pass
+
+
+def _install_as_root(
+    host: Host, files: dict[str, str], trigger: str
+) -> InstallResult:
     installed: list[str] = []
     try:
         os.makedirs(RULES_DIR, exist_ok=True)
@@ -297,18 +266,8 @@ def _install_as_root(files: dict[str, str], trigger: str) -> InstallResult:
                 error=exc,
             )
         ) from exc
-    if shutil.which("restorecon"):
-        try:
-            subprocess.run(
-                ["restorecon", "-F", RULES_DIR],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    reloaded = _run_udevadm_local(trigger)
+    _restorecon(host)
+    reloaded = _run_udevadm_local(host, trigger)
     warning = None if reloaded else tr(
         "La regla se instaló, pero no se pudo ejecutar udevadm para recargarla."
     )
@@ -321,9 +280,72 @@ def _install_as_root(files: dict[str, str], trigger: str) -> InstallResult:
     )
 
 
-def _install_with_pkexec(
-    host: Host, files: dict[str, str], trigger: str
+_HELPER_NAME = "privileged-helper"
+
+
+def _helper_source() -> str:
+    """Lee el script estático que se ejecuta con pkexec."""
+    data = resources.files(__package__).joinpath("data")
+    return data.joinpath(_HELPER_NAME).read_text(encoding="utf-8")
+
+
+def _helper_arguments(
+    rules_dir: str,
+    trigger: str,
+    stage: Path,
+    install_files: dict[str, str],
+    remove_filenames: Sequence[str],
+    hid_changes: Sequence[HidBindingChange],
+    usb_rebinds: Sequence[UsbRebind],
+) -> list[str]:
+    """Traduce operaciones ya validadas a argumentos del helper."""
+    arguments = [rules_dir, trigger]
+    for filename in remove_filenames:
+        validate_rule_filename(filename)
+        arguments.extend(["remove", filename])
+    for filename in install_files:
+        validate_rule_filename(filename)
+        arguments.extend(["install", str(stage / filename), filename])
+    for change in hid_changes:
+        change.validate()
+        if change.bound:
+            arguments.extend(
+                [
+                    "hid-bind",
+                    change.vendor_id.upper(),
+                    change.product_id.upper(),
+                    change.driver or "hid-generic",
+                ]
+            )
+        else:
+            arguments.extend(
+                [
+                    "hid-unbind",
+                    change.vendor_id.upper(),
+                    change.product_id.upper(),
+                ]
+            )
+    for rebind in usb_rebinds:
+        rebind.validate()
+        arguments.extend(["usb-rebind", rebind.driver, rebind.interface])
+    return arguments
+
+
+def _run_privileged_helper(
+    host: Host,
+    *,
+    install_files: dict[str, str],
+    remove_filenames: Sequence[str],
+    filenames: tuple[str, ...],
+    hid_changes: Sequence[HidBindingChange] = (),
+    usb_rebinds: Sequence[UsbRebind] = (),
+    trigger: str,
+    cancelled: str,
+    unauthorized: str,
+    failed: str,
+    warning_text: str | None = None,
 ) -> InstallResult:
+    """Ejecuta el helper estático una sola vez, con autenticación polkit."""
     pkexec = host.which("pkexec")
     if not pkexec:
         raise HostError(
@@ -334,63 +356,74 @@ def _install_with_pkexec(
         )
 
     try:
-        stage = host.stage_files(files)
+        stage = host.stage_files(
+            {_HELPER_NAME: _helper_source(), **install_files}
+        )
     except OSError as exc:
         raise HostError(
             tr("No se pudo preparar el archivo temporal: {error}", error=exc)
         ) from exc
     try:
-        script_lines = [
-            "set -eu",
-            "install -d -m 0755 /etc/udev/rules.d",
-            'install -m 0644 -- "$@" /etc/udev/rules.d/',
-            "if command -v restorecon >/dev/null 2>&1; then "
-            "restorecon -F /etc/udev/rules.d/ >/dev/null 2>&1 || true; fi",
-            *_udev_reload_script(trigger),
-        ]
-        script = "\n".join(script_lines)
-        sources = [str(stage / filename) for filename in files]
+        helper = stage / _HELPER_NAME
+        host.make_executable(helper)
+        arguments = _helper_arguments(
+            RULES_DIR,
+            trigger,
+            stage,
+            install_files,
+            remove_filenames,
+            hid_changes,
+            usb_rebinds,
+        )
         result = host.run(
-            [pkexec, "sh", "-c", script, "udev-rule-generator", *sources],
+            [pkexec, str(helper), *arguments],
             timeout=600,
         )
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
+            suffix = f"\n{detail}" if detail else ""
             if result.returncode == _POLKIT_CANCELLED:
-                raise HostError(
-                    tr("Autenticación cancelada. No se instaló nada.")
-                )
+                raise HostError(tr(cancelled))
             if result.returncode == _POLKIT_NOT_AUTHORIZED:
-                raise HostError(
-                    tr("polkit no autorizó la operación. No se instaló nada.")
-                    + (f"\n{detail}" if detail else "")
-                )
+                raise HostError(tr(unauthorized) + suffix)
             if result.returncode == _POLKIT_ERROR:
                 raise HostError(
-                    tr("pkexec no pudo iniciar la autenticación.")
-                    + (f"\n{detail}" if detail else "")
+                    tr("pkexec no pudo iniciar la autenticación.") + suffix
                 )
             raise HostError(
-                tr(
-                    "La instalación falló (código {code}).",
-                    code=result.returncode,
-                )
-                + (f"\n{detail}" if detail else "")
+                tr(failed, code=result.returncode) + suffix
             )
         reloaded = host.which("udevadm") is not None
+        warning = None
+        if not reloaded and warning_text:
+            warning = tr(warning_text)
         return InstallResult(
-            filenames=tuple(files),
+            filenames=filenames,
             used_pkexec=True,
             reloaded=reloaded,
             trigger=trigger,
-            warning=None
-            if reloaded
-            else tr(
-                "La regla se instaló, pero no se encontró udevadm para recargarla."
-            ),
+            warning=warning,
         )
     finally:
         host.cleanup_stage(stage)
+
+
+def _install_with_pkexec(
+    host: Host, files: dict[str, str], trigger: str
+) -> InstallResult:
+    return _run_privileged_helper(
+        host,
+        install_files=files,
+        remove_filenames=(),
+        filenames=tuple(files),
+        trigger=trigger,
+        cancelled="Autenticación cancelada. No se instaló nada.",
+        unauthorized="polkit no autorizó la operación. No se instaló nada.",
+        failed="La instalación falló (código {code}).",
+        warning_text=(
+            "La regla se instaló, pero no se encontró udevadm para recargarla."
+        ),
+    )
 
 
 def install_rule_files(
@@ -414,11 +447,12 @@ def install_rule_files(
         validate_rule_filename(filename)
 
     if os.geteuid() == 0 and not host.in_flatpak:
-        return _install_as_root(files, trigger)
+        return _install_as_root(host, files, trigger)
     return _install_with_pkexec(host, files, trigger)
 
 
 def _apply_as_root(
+    host: Host,
     install_files: dict[str, str],
     remove_filenames: list[str],
     hid_changes: Sequence[HidBindingChange],
@@ -451,37 +485,19 @@ def _apply_as_root(
                 error=exc,
             )
         ) from exc
-    if shutil.which("restorecon"):
-        try:
-            subprocess.run(
-                ["restorecon", "-F", RULES_DIR],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=60,
+    _restorecon(host)
+    try:
+        _apply_hid_bindings(hid_changes)
+        _apply_usb_rebinds(usb_rebinds)
+    except OSError as exc:
+        raise HostError(
+            tr(
+                "No se pudo cambiar el estado de los dispositivos HID/USB: "
+                "{error}",
+                error=exc,
             )
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    hid_lines = _hid_binding_script(hid_changes)
-    usb_lines = _usb_rebind_script(usb_rebinds)
-    if hid_lines or usb_lines:
-        try:
-            subprocess.run(
-                ["sh", "-c", "\n".join([*hid_lines, *usb_lines])],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise HostError(
-                tr(
-                    "No se pudo cambiar el estado de los dispositivos HID/USB: "
-                    "{error}",
-                    error=exc,
-                )
-            ) from exc
-    reloaded = _run_udevadm_local(trigger)
+        ) from exc
+    reloaded = _run_udevadm_local(host, trigger)
     return InstallResult(
         filenames=tuple(installed),
         used_pkexec=False,
@@ -501,96 +517,21 @@ def _apply_with_pkexec(
     usb_rebinds: Sequence[UsbRebind],
     trigger: str,
 ) -> InstallResult:
-    pkexec = host.which("pkexec")
-    if not pkexec:
-        raise HostError(
-            tr(
-                "No se encontró pkexec. Instalá polkit o ejecutá la aplicación como root."
-            )
-        )
-
-    stage = None
-    try:
-        script_lines = ["set -eu", "install -d -m 0755 /etc/udev/rules.d"]
-        if remove_filenames:
-            targets = " ".join(
-                f"/etc/udev/rules.d/{filename}" for filename in remove_filenames
-            )
-            script_lines.append(f"rm -f -- {targets}")
-        if install_files:
-            try:
-                stage = host.stage_files(install_files)
-            except OSError as exc:
-                raise HostError(
-                    tr(
-                        "No se pudo preparar el archivo temporal: {error}",
-                        error=exc,
-                    )
-                ) from exc
-            script_lines.append('install -m 0644 -- "$@" /etc/udev/rules.d/')
-        script_lines.extend(
-            [
-                "if command -v restorecon >/dev/null 2>&1; then "
-                "restorecon -F /etc/udev/rules.d/ >/dev/null 2>&1 || true; fi",
-                *_hid_binding_script(hid_changes),
-                *_usb_rebind_script(usb_rebinds),
-                *_udev_reload_script(trigger),
-            ]
-        )
-        sources = (
-            [str(stage / filename) for filename in install_files]
-            if stage is not None
-            else []
-        )
-        result = host.run(
-            [
-                pkexec,
-                "sh",
-                "-c",
-                "\n".join(script_lines),
-                "udev-rule-generator",
-                *sources,
-            ],
-            timeout=600,
-        )
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout).strip()
-            if result.returncode == _POLKIT_CANCELLED:
-                raise HostError(
-                    tr("Autenticación cancelada. No se cambió nada.")
-                )
-            if result.returncode == _POLKIT_NOT_AUTHORIZED:
-                raise HostError(
-                    tr("polkit no autorizó la operación. No se cambió nada.")
-                    + (f"\n{detail}" if detail else "")
-                )
-            if result.returncode == _POLKIT_ERROR:
-                raise HostError(
-                    tr("pkexec no pudo iniciar la autenticación.")
-                    + (f"\n{detail}" if detail else "")
-                )
-            raise HostError(
-                tr(
-                    "No se pudieron aplicar los cambios (código {code}).",
-                    code=result.returncode,
-                )
-                + (f"\n{detail}" if detail else "")
-            )
-        reloaded = host.which("udevadm") is not None
-        return InstallResult(
-            filenames=tuple(install_files),
-            used_pkexec=True,
-            reloaded=reloaded,
-            trigger=trigger,
-            warning=None
-            if reloaded
-            else tr(
-                "La regla se instaló, pero no se encontró udevadm para recargarla."
-            ),
-        )
-    finally:
-        if stage is not None:
-            host.cleanup_stage(stage)
+    return _run_privileged_helper(
+        host,
+        install_files=install_files,
+        remove_filenames=remove_filenames,
+        filenames=tuple(install_files),
+        hid_changes=hid_changes,
+        usb_rebinds=usb_rebinds,
+        trigger=trigger,
+        cancelled="Autenticación cancelada. No se cambió nada.",
+        unauthorized="polkit no autorizó la operación. No se cambió nada.",
+        failed="No se pudieron aplicar los cambios (código {code}).",
+        warning_text=(
+            "La regla se instaló, pero no se encontró udevadm para recargarla."
+        ),
+    )
 
 
 def apply_rule_changes(
@@ -625,6 +566,7 @@ def apply_rule_changes(
 
     if os.geteuid() == 0 and not host.in_flatpak:
         return _apply_as_root(
+            host,
             install_files,
             remove_filenames,
             hid_changes,
@@ -641,7 +583,7 @@ def apply_rule_changes(
     )
 
 
-def _remove_as_root(filenames: list[str]) -> InstallResult:
+def _remove_as_root(host: Host, filenames: list[str]) -> InstallResult:
     removed: list[str] = []
     for filename in filenames:
         validate_rule_filename(filename)
@@ -659,7 +601,7 @@ def _remove_as_root(filenames: list[str]) -> InstallResult:
                     error=exc,
                 )
             ) from exc
-    reloaded = _run_udevadm_local("change")
+    reloaded = _run_udevadm_local(host, "change")
     return InstallResult(
         filenames=tuple(removed),
         used_pkexec=False,
@@ -669,41 +611,15 @@ def _remove_as_root(filenames: list[str]) -> InstallResult:
 
 
 def _remove_with_pkexec(host: Host, filenames: list[str]) -> InstallResult:
-    pkexec = host.which("pkexec")
-    if not pkexec:
-        raise HostError(
-            tr(
-                "No se encontró pkexec. Instalá polkit o ejecutá la aplicación como root."
-            )
-        )
-    script_lines = [
-        "set -eu",
-        'rm -f -- "$@"',
-        *_udev_reload_script("change"),
-    ]
-    target_paths = [f"{RULES_DIR}/{filename}" for filename in filenames]
-    result = host.run(
-        [pkexec, "sh", "-c", "\n".join(script_lines), "udev-rule-generator", *target_paths],
-        timeout=600,
-    )
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip()
-        if result.returncode == _POLKIT_CANCELLED:
-            raise HostError(
-                tr("Autenticación cancelada. No se eliminó nada.")
-            )
-        raise HostError(
-            tr(
-                "No se pudieron eliminar las reglas (código {code}).",
-                code=result.returncode,
-            )
-            + (f"\n{detail}" if detail else "")
-        )
-    return InstallResult(
+    return _run_privileged_helper(
+        host,
+        install_files={},
+        remove_filenames=filenames,
         filenames=tuple(filenames),
-        used_pkexec=True,
-        reloaded=host.which("udevadm") is not None,
         trigger="change",
+        cancelled="Autenticación cancelada. No se eliminó nada.",
+        unauthorized="polkit no autorizó la operación. No se eliminó nada.",
+        failed="No se pudieron eliminar las reglas (código {code}).",
     )
 
 
@@ -714,5 +630,5 @@ def remove_rule_files(host: Host, filenames: list[str]) -> InstallResult:
     for filename in filenames:
         validate_rule_filename(filename)
     if os.geteuid() == 0 and not host.in_flatpak:
-        return _remove_as_root(filenames)
+        return _remove_as_root(host, filenames)
     return _remove_with_pkexec(host, filenames)

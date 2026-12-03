@@ -1,0 +1,106 @@
+#!/bin/sh
+# Operaciones privilegiadas de udev-rule-generator.
+#
+# Lo ejecuta pkexec con una lista de acciones ya validadas por la aplicación.
+# No se construye shell en tiempo de ejecución: este archivo es estático y
+# solo recibe nombres de archivo, VID/PID y controladores ya comprobados.
+#
+# Uso:
+#   privileged-helper <rules_dir> <change|add> <acción>...
+#
+# Acciones:
+#   remove <nombre>
+#   install <origen> <nombre>
+#   hid-bind <vid> <pid> <driver>
+#   hid-unbind <vid> <pid>
+#   usb-rebind <driver> <interfaz>
+
+set -eu
+
+rules_dir=$1
+trigger=$2
+shift 2
+
+install -d -m 0755 "$rules_dir"
+
+while [ "$#" -gt 0 ]; do
+    action=$1
+    shift
+    case "$action" in
+        remove)
+            name=$1
+            shift
+            case "$name" in
+                ""|*/*|.*) echo "nombre no válido: $name" >&2; exit 2 ;;
+            esac
+            rm -f -- "$rules_dir/$name"
+            ;;
+        install)
+            source=$1
+            name=$2
+            shift 2
+            case "$name" in
+                ""|*/*|.*) echo "nombre no válido: $name" >&2; exit 2 ;;
+            esac
+            install -m 0644 -- "$source" "$rules_dir/$name"
+            ;;
+        hid-bind)
+            vendor=$1
+            product=$2
+            driver=$3
+            shift 3
+            for dev in /sys/bus/hid/devices/*"$vendor":"$product"*; do
+                [ -e "$dev" ] || continue
+                [ -e "$dev/driver" ] && continue
+                [ -d "/sys/bus/hid/drivers/$driver" ] || continue
+                name=$(basename "$dev")
+                printf '%s\n' "$name" \
+                    > "/sys/bus/hid/drivers/$driver/bind" || true
+            done
+            ;;
+        hid-unbind)
+            vendor=$1
+            product=$2
+            shift 2
+            for dev in /sys/bus/hid/devices/*"$vendor":"$product"*; do
+                [ -e "$dev" ] || continue
+                [ -e "$dev/driver" ] || continue
+                driver=$(basename "$(readlink -f "$dev/driver")")
+                [ -n "$driver" ] || continue
+                name=$(basename "$dev")
+                printf '%s\n' "$name" \
+                    > "/sys/bus/hid/drivers/$driver/unbind" || true
+            done
+            ;;
+        usb-rebind)
+            driver=$1
+            interface=$2
+            shift 2
+            if [ -e "/sys/bus/usb/drivers/$driver/$interface" ]; then
+                printf '%s\n' "$interface" \
+                    > "/sys/bus/usb/drivers/$driver/unbind" || true
+                printf '%s\n' "$interface" \
+                    > "/sys/bus/usb/drivers/$driver/bind" || true
+            fi
+            ;;
+        *)
+            echo "acción desconocida: $action" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if command -v restorecon >/dev/null 2>&1; then
+    restorecon -F "$rules_dir" >/dev/null 2>&1 || true
+fi
+
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules || true
+    if [ "$trigger" = "add" ]; then
+        udevadm trigger --action=add --subsystem-match=usb --settle || true
+        udevadm trigger --action=change --settle \
+            --subsystem-match=input --subsystem-match=hidraw || true
+    else
+        udevadm trigger --action=change --settle || true
+    fi
+fi

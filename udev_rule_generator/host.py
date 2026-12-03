@@ -9,6 +9,7 @@ se usa ``flatpak-spawn --host``, que el manifiesto habilita con el permiso
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -184,14 +185,40 @@ class Host:
     def which(self, program: str) -> str | None:
         """Devuelve la ruta de un ejecutable, mirando también el host."""
         if self.in_flatpak:
-            result = self.run(
-                ["sh", "-c", 'command -v "$1"', "sh", program],
-                timeout=15,
-            )
-            if result.ok and result.stdout.strip():
-                return result.stdout.strip()
-            return None
+            try:
+                result = self.run(["which", program], timeout=15)
+            except CommandNotAvailable:
+                result = None
+            if result is not None and result.ok:
+                return result.stdout.strip() or None
+            return self._which_on_host_path(program)
         return shutil.which(program)
+
+    def _which_on_host_path(self, program: str) -> str | None:
+        """Busca un comando en el PATH del host sin depender de ``which``."""
+        try:
+            result = self.run(["printenv", "PATH"], timeout=15)
+        except HostError:
+            return None
+        if not result.ok:
+            return None
+        for directory in result.stdout.strip().split(os.pathsep):
+            if not directory:
+                continue
+            candidate = f"{directory}/{program}"
+            try:
+                if self.run(["test", "-x", candidate], timeout=10).ok:
+                    return candidate
+            except HostError:
+                continue
+        return None
+
+    def make_executable(self, path: Path) -> None:
+        """Marca como ejecutable un archivo preparado con :meth:`stage_files`."""
+        if self.in_flatpak:
+            self.run(["chmod", "0755", str(path)], timeout=15, check=True)
+            return
+        path.chmod(0o755)
 
     def read_text(self, path: str | Path, *, timeout: float = 30) -> str:
         """Lee un archivo de texto del host."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,8 +18,8 @@ from udev_rule_generator.known import KnownDevice, KnownDevices
 from udev_rule_generator.privileged import (
     HidBindingChange,
     UsbRebind,
-    _hid_binding_script,
-    _usb_rebind_script,
+    _helper_arguments,
+    _helper_source,
     apply_rule_changes,
     usb_rebinds_for_compaction,
 )
@@ -156,16 +157,30 @@ class KnownIgnoredTests(unittest.TestCase):
 
 class HidScriptTests(unittest.TestCase):
     def test_unbind_uses_current_driver(self) -> None:
-        lines = _hid_binding_script(
-            [HidBindingChange("26ce", "01a2", bound=False)]
+        arguments = _helper_arguments(
+            "/etc/udev/rules.d",
+            "change",
+            Path("/tmp/stage"),
+            {},
+            [],
+            [HidBindingChange("26ce", "01a2", bound=False)],
+            [],
         )
-        script = "\n".join(lines)
-        self.assertIn("/sys/bus/hid/devices/*26CE:01A2*", script)
-        self.assertIn("/unbind", script)
-        self.assertIn('readlink -f "$dev/driver"', script)
+        self.assertEqual(
+            arguments[2:],
+            ["hid-unbind", "26CE", "01A2"],
+        )
+        source = _helper_source()
+        self.assertIn('/sys/bus/hid/devices/*"$vendor":"$product"*', source)
+        self.assertIn('readlink -f "$dev/driver"', source)
 
     def test_bind_uses_stored_driver(self) -> None:
-        lines = _hid_binding_script(
+        arguments = _helper_arguments(
+            "/etc/udev/rules.d",
+            "change",
+            Path("/tmp/stage"),
+            {},
+            [],
             [
                 HidBindingChange(
                     "26ce",
@@ -173,19 +188,33 @@ class HidScriptTests(unittest.TestCase):
                     bound=True,
                     driver="hid-generic",
                 )
-            ]
+            ],
+            [],
         )
-        script = "\n".join(lines)
-        self.assertIn('"/sys/bus/hid/drivers/hid-generic"', script)
-        self.assertIn("/bind", script)
+        self.assertEqual(
+            arguments[2:],
+            ["hid-bind", "26CE", "01A2", "hid-generic"],
+        )
+        self.assertIn("/bind", _helper_source())
 
     def test_invalid_values_are_rejected(self) -> None:
         with self.assertRaises(ValueError):
-            _hid_binding_script(
-                [HidBindingChange("../etc", "01a2", bound=False)]
+            _helper_arguments(
+                "/etc/udev/rules.d",
+                "change",
+                Path("/tmp/stage"),
+                {},
+                [],
+                [HidBindingChange("../etc", "01a2", bound=False)],
+                [],
             )
         with self.assertRaises(ValueError):
-            _hid_binding_script(
+            _helper_arguments(
+                "/etc/udev/rules.d",
+                "change",
+                Path("/tmp/stage"),
+                {},
+                [],
                 [
                     HidBindingChange(
                         "26ce",
@@ -193,7 +222,8 @@ class HidScriptTests(unittest.TestCase):
                         bound=True,
                         driver="hid-generic; rm -rf /",
                     )
-                ]
+                ],
+                [],
             )
 
 
@@ -274,16 +304,43 @@ class UsbRebindTests(unittest.TestCase):
         xbox = _usb_device(name="Xbox", js_node="js1", driver="")
         self.assertEqual(usb_rebinds_for_compaction([xbox], set()), [])
 
-    def test_usb_rebind_script_and_validation(self) -> None:
-        script = "\n".join(
-            _usb_rebind_script([UsbRebind("xpad", "1-7:1.0")])
+    def test_usb_rebind_arguments_and_validation(self) -> None:
+        arguments = _helper_arguments(
+            "/etc/udev/rules.d",
+            "change",
+            Path("/tmp/stage"),
+            {},
+            [],
+            [],
+            [UsbRebind("xpad", "1-7:1.0")],
         )
-        self.assertIn("/sys/bus/usb/drivers/xpad/unbind", script)
-        self.assertIn("/sys/bus/usb/drivers/xpad/bind", script)
+        self.assertEqual(
+            arguments[2:],
+            ["usb-rebind", "xpad", "1-7:1.0"],
+        )
+        source = _helper_source()
+        self.assertIn("/sys/bus/usb/drivers/$driver/unbind", source)
+        self.assertIn("/sys/bus/usb/drivers/$driver/bind", source)
         with self.assertRaises(ValueError):
-            _usb_rebind_script([UsbRebind("xpad; rm -rf /", "1-7:1.0")])
+            _helper_arguments(
+                "/etc/udev/rules.d",
+                "change",
+                Path("/tmp/stage"),
+                {},
+                [],
+                [],
+                [UsbRebind("xpad; rm -rf /", "1-7:1.0")],
+            )
         with self.assertRaises(ValueError):
-            _usb_rebind_script([UsbRebind("xpad", "../1-7:1.0")])
+            _helper_arguments(
+                "/etc/udev/rules.d",
+                "change",
+                Path("/tmp/stage"),
+                {},
+                [],
+                [],
+                [UsbRebind("xpad", "../1-7:1.0")],
+            )
 
 
 class FakePkexecHost:
@@ -291,9 +348,14 @@ class FakePkexecHost:
 
     def __init__(self) -> None:
         self.argv: list[str] = []
+        self.stage: Path | None = None
 
     def which(self, program: str) -> str | None:
-        return "/usr/bin/pkexec" if program == "pkexec" else None
+        if program == "pkexec":
+            return "/usr/bin/pkexec"
+        if program == "udevadm":
+            return "/usr/bin/udevadm"
+        return None
 
     def run(self, argv, **_kwargs):
         self.argv = list(argv)
@@ -304,9 +366,22 @@ class FakePkexecHost:
             stderr="",
         )
 
+    def stage_files(self, files):
+        directory = Path(tempfile.mkdtemp(prefix="udev-rule-generator-test."))
+        for name, content in files.items():
+            (directory / name).write_text(content, encoding="utf-8")
+        self.stage = directory
+        return directory
+
+    def make_executable(self, path: Path) -> None:
+        path.chmod(0o755)
+
+    def cleanup_stage(self, directory: Path) -> None:
+        shutil.rmtree(directory, ignore_errors=True)
+
 
 class PrivilegedIntegrationTests(unittest.TestCase):
-    def test_hid_only_changes_reach_the_pkexec_script(self) -> None:
+    def test_hid_only_changes_reach_the_pkexec_helper(self) -> None:
         host = FakePkexecHost()
         with mock.patch.object(
             privileged.os, "geteuid", return_value=1000
@@ -321,11 +396,11 @@ class PrivilegedIntegrationTests(unittest.TestCase):
             )
         self.assertTrue(result.used_pkexec)
         self.assertTrue(host.argv)
-        script = host.argv[host.argv.index("-c") + 1]
-        self.assertIn("26CE:01A2", script)
-        self.assertIn("/unbind", script)
+        self.assertEqual(Path(host.argv[1]).name, "privileged-helper")
+        index = host.argv.index("hid-unbind")
+        self.assertEqual(host.argv[index + 1 : index + 3], ["26CE", "01A2"])
 
-    def test_usb_rebinds_reach_the_pkexec_script(self) -> None:
+    def test_usb_rebinds_reach_the_pkexec_helper(self) -> None:
         host = FakePkexecHost()
         with mock.patch.object(
             privileged.os, "geteuid", return_value=1000
@@ -337,9 +412,11 @@ class PrivilegedIntegrationTests(unittest.TestCase):
                 usb_rebinds=[UsbRebind("xpad", "1-7:1.0")],
             )
         self.assertTrue(result.used_pkexec)
-        script = host.argv[host.argv.index("-c") + 1]
-        self.assertIn("/sys/bus/usb/drivers/xpad/unbind", script)
-        self.assertIn('echo "1-7:1.0"', script)
+        index = host.argv.index("usb-rebind")
+        self.assertEqual(
+            host.argv[index + 1 : index + 3],
+            ["xpad", "1-7:1.0"],
+        )
 
 
 if __name__ == "__main__":

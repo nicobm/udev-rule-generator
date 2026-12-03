@@ -146,16 +146,18 @@ def run_ok_silent(args: list[str]) -> bool:
 
 
 def flatpak_has_remote(scope: str, name: str) -> bool:
+    args = ["flatpak", "remotes", scope, "--show-disabled", "--columns=name"]
     result = subprocess.run(
-        ["flatpak", "remotes", scope, "--show-disabled", "--columns=name"],
+        args,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
         check=False,
     )
     if result.returncode != 0:
+        args = ["flatpak", "remotes", scope, "--columns=name"]
         result = subprocess.run(
-            ["flatpak", "remotes", scope, "--columns=name"],
+            args,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,

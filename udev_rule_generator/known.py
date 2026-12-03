@@ -274,13 +274,19 @@ class KnownDevice:
     def from_installed(cls, rule: InstalledRule) -> KnownDevice:
         content = _strip_transient_comments(rule.content)
         vendor_id = _first(
-            content, r'(?:ATTRS|ATTR)\{idVendor\}=="([0-9a-fA-F]{4})"'
+            content,
+            r'(?:ATTRS|ATTR)\{idVendor\}=='
+            r'"([0-9a-fA-F]{4})"',
         ).lower()
         product_id = _first(
-            content, r'(?:ATTRS|ATTR)\{idProduct\}=="([0-9a-fA-F]{4})"'
+            content,
+            r'(?:ATTRS|ATTR)\{idProduct\}=='
+            r'"([0-9a-fA-F]{4})"',
         ).lower()
         kernel_ids = re.search(
-            r'KERNELS=="\*([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\*"', content
+            r'KERNELS=="\*([0-9a-fA-F]{4})'
+            r':([0-9a-fA-F]{4})\*"',
+            content,
         )
         if not vendor_id or not product_id:
             if kernel_ids:

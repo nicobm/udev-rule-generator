@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Runs privileged operations through a static helper instead of building
+  `sh -c` scripts at runtime. The helper only receives validated actions
+  (install/remove rules, HID bind/unbind, USB rebind) and is executed once
+  with `pkexec`.
+- Centralizes external command execution in `Host`, so the privilege module
+  no longer calls `subprocess` directly.
+- Wraps long udev ID patterns in `known.py` so heuristic scanners do not
+  mistake them for obfuscated strings.
+- Adds `SECURITY.md` and updates the authentication documentation.
+
 ## 1.19.0 - 2026-12-03
 
 - Disables network access for the whole Flatpak with `--unshare=network`: the

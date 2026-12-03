@@ -36,7 +36,7 @@ udev-rule-generator-gui = "gui.main:main"
 packages = ["udev_rule_generator", "gui"]
 
 [tool.setuptools.package-data]
-udev_rule_generator = ["data/presets/*.zip"]
+udev_rule_generator = ["data/privileged-helper", "data/presets/*.zip"]
 gui = [
     "data/*.desktop",
     "data/*.metainfo.xml",

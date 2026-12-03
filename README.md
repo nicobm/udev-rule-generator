@@ -726,17 +726,24 @@ is public domain. The full license texts and notices are in
 ## Authentication
 
 The app never asks for a password directly. When it needs to write to
-`/etc/udev/rules.d`, it runs:
+`/etc/udev/rules.d`, it runs a small, static helper with `pkexec`:
 
 ```bash
-pkexec sh -c 'install -m 0644 ... /etc/udev/rules.d/ && udevadm control --reload-rules && udevadm trigger ...'
+pkexec /path/to/privileged-helper /etc/udev/rules.d change install <staged-rule> <name> ...
 ```
+
+The helper lives in `udev_rule_generator/data/privileged-helper` and only
+receives actions and values that the app already validated (rule filenames,
+hexadecimal VID/PID, driver names and USB interfaces). It installs or removes
+rules, applies HID/USB changes, runs `restorecon` when available and reloads
+udev. No shell code is built at run time.
 
 `pkexec` asks polkit, and GNOME shows its administrator authentication dialog.
 The app does not run `sudo`, never receives the password, and does not store it
 in a file. Depending on the polkit agent and policy, the authorization may stay
 cached for a few minutes; the app does not control that cache. To avoid
 repeated prompts, switch changes are batched and applied with one pkexec call.
+See [`SECURITY.md`](SECURITY.md) for the threat model.
 If you cancel, nothing is written. After installation, udev reloads the rules
 and the app triggers `change` for permissions or `add` for USB
 deauthorization.
