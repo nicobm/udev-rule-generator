@@ -32,11 +32,18 @@ SELF = Path(__file__).resolve()
 APP_ID = "io.github.nicobm.UdevRuleGenerator"
 MANIFEST = f"{APP_ID}.json"
 RUNTIME_VERSION = "51"
-RUNTIME_REF = f"org.gnome.Platform//{RUNTIME_VERSION}"
+RUNTIME_REF = (
+    "org.gnome.Platform"
+    f"//{RUNTIME_VERSION}"
+)
 SDK_REF = f"org.gnome.Sdk//{RUNTIME_VERSION}"
 LOCAL_REMOTE = "udev-rule-generator-local"
 TOOLBOX_NAME = (
     os.environ.get("UDEV_RULE_GENERATOR_TOOLBOX") or "udev-rule-generator"
+)
+INSTALL_HINT = (
+    "  flatpak install -y flathub "
+    f"{RUNTIME_REF} {SDK_REF}"
 )
 
 HELP_TEXT = """\
@@ -276,17 +283,11 @@ def main(argv: list[str]) -> int:
     # 3. Runtime y SDK de GNOME 51.
     if not install_flatpak_ref(RUNTIME_REF):
         print(f"error: no se pudo instalar {RUNTIME_REF}", file=sys.stderr)
-        print(
-            f"  flatpak install -y flathub {RUNTIME_REF} {SDK_REF}",
-            file=sys.stderr,
-        )
+        print(INSTALL_HINT, file=sys.stderr)
         return 1
     if not install_flatpak_ref(SDK_REF):
         print(f"error: no se pudo instalar {SDK_REF}", file=sys.stderr)
-        print(
-            f"  flatpak install -y flathub {RUNTIME_REF} {SDK_REF}",
-            file=sys.stderr,
-        )
+        print(INSTALL_HINT, file=sys.stderr)
         return 1
 
     # 4. Compilar.
@@ -390,14 +391,18 @@ def main(argv: list[str]) -> int:
         ["flatpak", "remote-modify", "--user", "--disable", LOCAL_REMOTE]
     ):
         print(
-            f"Aviso: no se pudo deshabilitar el remoto {LOCAL_REMOTE}.",
+            "Aviso: no se pudo deshabilitar "
+            f"el remoto {LOCAL_REMOTE}.",
             file=sys.stderr,
         )
 
     print()
     print(f"Listo. Instalado {APP_ID}.")
     print(f"  GUI: flatpak run {APP_ID}")
-    print(f"  CLI: flatpak run --command=udev-rule-generator {APP_ID}")
+    print(
+        "  CLI: flatpak run --command="
+        f"udev-rule-generator {APP_ID}"
+    )
     print(f"       flatpak run --command=udev-rule-generator {APP_ID} --list")
     return 0
 

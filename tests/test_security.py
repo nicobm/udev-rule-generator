@@ -28,22 +28,27 @@ class RuleValidationTests(unittest.TestCase):
     def test_rejects_unexpected_run_command(self) -> None:
         with self.assertRaises(ValueError):
             validate_rule_text(
-                'KERNEL=="input*", RUN+="/bin/sh -c \'rm -rf /\'"\n',
+                'KERNEL=="input*", '
+                'RUN+="/bin/sh -c '
+                '\'rm -rf /\'"\n',
                 filename="evil.rules",
             )
 
     def test_rejects_program_and_import(self) -> None:
         for line in (
             'PROGRAM="/bin/sh -c evil"\n',
-            'IMPORT{program}="/bin/sh -c evil"\n',
+            'IMPORT{program}="'
+            '/bin/sh -c evil"\n',
         ):
             with self.assertRaises(ValueError):
                 validate_rule_text(line, filename="evil.rules")
 
     def test_allows_the_known_steam_run_line(self) -> None:
         line = (
-            'KERNEL=="input*", ATTRS{name}=="Lic Pro Controller", '
-            'RUN{program}+="/bin/sh -c \'udevadm test-builtin uaccess '
+            'KERNEL=="input*", '
+            'ATTRS{name}=="Lic Pro Controller", '
+            'RUN{program}+="/bin/sh -c '
+            '\'udevadm test-builtin uaccess '
             '/sys/%p/../../hidraw/hidraw*\'"\n'
         )
         self.assertEqual(validate_rule_text(line, filename="steam.rules"), line)

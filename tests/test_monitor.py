@@ -39,14 +39,18 @@ class MonitorParserTests(unittest.TestCase):
             "monitor will print the received events for:\n",
             "UDEV - the event which udev sends out after rule processing\n",
             "\n",
-            "UDEV  [123.456] add      /devices/virtual/input/input30 (input)\n",
+            "UDEV  [123.456] add      "
+            "/devices/virtual/"
+            "input/input30 (input)\n",
             "ACTION=add\n",
             "DEVPATH=/devices/virtual/input/input30\n",
             "SUBSYSTEM=input\n",
             "DEVNAME=/dev/input/event30\n",
             "ID_INPUT_JOYSTICK=1\n",
             "\n",
-            "UDEV  [124.000] remove   /devices/virtual/input/input30 (input)\n",
+            "UDEV  [124.000] remove   "
+            "/devices/virtual/"
+            "input/input30 (input)\n",
             "ACTION=remove\n",
             "SUBSYSTEM=input\n",
             "\n",
@@ -73,7 +77,8 @@ class MonitorParserTests(unittest.TestCase):
             "ACTION=add\n"
             "SUBSYSTEM=input\n"
             "\n"
-            "UDEV  [2.0] remove /devices/a (input)\n"
+            "UDEV  [2.0] remove "
+            "/devices/a (input)\n"
             "ACTION=remove\n"
             "SUBSYSTEM=input\n"
             "\n"
