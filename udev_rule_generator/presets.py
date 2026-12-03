@@ -62,14 +62,22 @@ BODY_MARKER = "# --- udev-rule-generator: original rules ---"
 _ALLOWED_RUN_LINES = frozenset(
     {
         (
-            'KERNEL=="input*", ATTRS{name}=="Lic Pro Controller", '
-            'RUN{program}+="/bin/sh -c \'udevadm test-builtin uaccess '
+            'KERNEL=="input*", '
+            'ATTRS{name}=="'
+            'Lic Pro Controller", '
+            'RUN{program}+="/bin/sh -c '
+            '\'udevadm test-builtin '
+            'uaccess '
             '/sys/%p/../../hidraw/hidraw*\'"'
         ),
         (
-            'ACTION!="remove", KERNEL=="input*", '
-            'ATTRS{name}=="Lic Pro Controller", '
-            'RUN{program}+="/bin/sh -c \'udevadm test-builtin uaccess '
+            'ACTION!="remove", '
+            'KERNEL=="input*", '
+            'ATTRS{name}=="'
+            'Lic Pro Controller", '
+            'RUN{program}+="/bin/sh -c '
+            '\'udevadm test-builtin '
+            'uaccess '
             '/sys/%p/../../hidraw/hidraw*\'"'
         ),
     }

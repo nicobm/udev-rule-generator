@@ -171,7 +171,8 @@ _EN.update(
         "Añade las reglas udev del repositorio de Fabian Bornschein "
         "fabiscafe/game-devices-udev (MIT) · {url}": (
             "Adds the udev rules from Fabian Bornschein's "
-            "fabiscafe/game-devices-udev repository (MIT) · {url}"
+            "fabiscafe/game-devices-udev "
+            "repository (MIT) · {url}"
         ),
         "Dispositivos que el kernel expone como joystick, pero que no "
         "declaran los botones típicos de un mando.  El interruptor azul "
@@ -689,8 +690,10 @@ _EN.update(
             "Expand to install only some vendors."
         ),
         "Licencia y origen": "License and source",
-        "MIT · Fabian Bornschein (fabiscafe) · Codeberg/GitHub": (
-            "MIT · Fabian Bornschein (fabiscafe) · Codeberg/GitHub"
+        "MIT · Fabian Bornschein "
+        "(fabiscafe) · Codeberg/GitHub": (
+            "MIT · Fabian Bornschein "
+            "(fabiscafe) · Codeberg/GitHub"
         ),
         "steam-devices": "steam-devices",
         "MIT · Valve Software · GitHub": "MIT · Valve Software · GitHub",
@@ -1214,8 +1217,12 @@ _EN.update(
     {
         "fabiscafe y steam-devices": "fabiscafe and steam-devices",
         "steam-devices (Valve)": "steam-devices (Valve)",
-        "Reglas oficiales de ValveSoftware/steam-devices (MIT) · {url}": (
-            "Official ValveSoftware/steam-devices rules (MIT) · {url}"
+        "Reglas oficiales de "
+        "ValveSoftware/steam-devices "
+        "(MIT) · {url}": (
+            "Official ValveSoftware/"
+            "steam-devices rules "
+            "(MIT) · {url}"
         ),
         "Reglas del repositorio de Fabian Bornschein "
         "(fabiscafe/game-devices-udev) (MIT) · {url}": (

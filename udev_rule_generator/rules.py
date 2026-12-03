@@ -175,7 +175,8 @@ def _allow_input_line(device: Joystick) -> str:
         )
     return (
         f'ACTION!="remove", {match}, '
-        f'ENV{{ID_INPUT_JOYSTICK}}="1", MODE="0660", TAG+="uaccess"'
+        f'ENV{{ID_INPUT_JOYSTICK}}="1", '
+        f'MODE="0660", TAG+="uaccess"'
     )
 
 
@@ -184,14 +185,19 @@ def _allow_hidraw_line(device: Joystick) -> str | None:
         return None
     if device.is_usb or not device.bus:
         return (
-            f'ACTION!="remove", SUBSYSTEM=="hidraw", '
+            f'ACTION!="remove", '
+            f'SUBSYSTEM=="hidraw", '
             f'ATTRS{{idVendor}}=="{device.vendor_id}", '
             f'ATTRS{{idProduct}}=="{device.product_id}", '
             f'MODE="0660", TAG+="uaccess"'
         )
     return (
-        f'ACTION!="remove", KERNEL=="hidraw*", SUBSYSTEM=="hidraw", '
-        f'KERNELS=="*{device.vendor_id.upper()}:{device.product_id.upper()}*", '
+        f'ACTION!="remove", '
+        f'KERNEL=="hidraw*", '
+        f'SUBSYSTEM=="hidraw", '
+        f'KERNELS=="*'
+        f'{device.vendor_id.upper()}:'
+        f'{device.product_id.upper()}*", '
         f'MODE="0660", TAG+="uaccess"'
     )
 
