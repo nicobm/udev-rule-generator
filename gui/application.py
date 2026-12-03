@@ -14,7 +14,7 @@ from udev_rule_generator import (
 )
 from udev_rule_generator.i18n import tr
 
-from .gi_compat import Adw, Gdk, Gio, Gtk
+from .gi_compat import Adw, Gdk, Gio, GLib, Gtk
 from .style import STYLESHEET
 
 
@@ -27,6 +27,7 @@ class Application(Adw.Application):
             flags=Gio.ApplicationFlags.DEFAULT_FLAGS,
         )
         self.window = None
+        self.activated = False
         self._css_provider = None
         self._about_dialog = None
 
@@ -63,7 +64,6 @@ class Application(Adw.Application):
     def _add_actions(self) -> None:
         actions = (
             ("refresh", self._on_refresh),
-            ("update", self._on_update_presets),
             ("export", self._on_export),
             ("import", self._on_import),
             ("hidden", self._on_hidden),
@@ -83,12 +83,23 @@ class Application(Adw.Application):
         self.set_accels_for_action("app.quit", ["<Primary>q"])
 
     def do_activate(self) -> None:  # noqa: N802 (API de GObject)
+        self.activated = True
         if self.window is None:
             from .window import MainWindow
 
             self.window = MainWindow(application=self)
             self.window.connect("destroy", self._on_window_destroyed)
-        self.window.present()
+        # Al lanzar `flatpak run` de nuevo, GApplication activa esta instancia
+        # en lugar de crear otra.  Intentamos traer la ventana existente al
+        # frente, también si estaba minimizada.
+        GLib.idle_add(self._present_window)
+
+    def _present_window(self) -> bool:
+        if self.window is not None:
+            self.window.set_visible(True)
+            self.window.unminimize()
+            self.window.present()
+        return False
 
     def _on_window_destroyed(self, _window) -> None:
         self.window = None
@@ -96,10 +107,6 @@ class Application(Adw.Application):
     def _on_refresh(self, _action, _parameter) -> None:
         if self.window is not None:
             self.window.refresh(silent=True)
-
-    def _on_update_presets(self, _action, _parameter) -> None:
-        if self.window is not None:
-            self.window.update_presets()
 
     def _on_export(self, _action, _parameter) -> None:
         if self.window is not None:

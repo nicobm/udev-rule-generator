@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import re
 import threading
+from pathlib import Path
 from typing import Callable
 
 from udev_rule_generator import (
     GAME_DEVICES_URL,
     JOYSTICK_BLACKLIST_URL,
-    RULES_DIR,
     STEAM_DEVICES_URL,
 )
 from udev_rule_generator.devices import HidDevice, Joystick
-from udev_rule_generator.host import Host, HostError
+from udev_rule_generator.external import ExternalRules
+from udev_rule_generator.host import Host
 from udev_rule_generator.i18n import tr
 from udev_rule_generator.known import KnownDevice, KnownDevices
 from udev_rule_generator.power import (
@@ -29,11 +30,11 @@ from udev_rule_generator.presets import (
     JOYSTICK_BLACKLIST,
     STEAM,
     Preset,
-    PresetDownloadError,
-    PresetOfflineError,
-    fetch_preset_group,
+    archive_matches_preset,
+    discover_archive,
+    matches_zip_name,
     preset_filenames,
-    preset_is_current,
+    preset_files,
     presets_trigger,
 )
 from udev_rule_generator.privileged import (
@@ -118,18 +119,15 @@ def _link_markup(url: str) -> str:
 
 
 class _PresetError(Exception):
-    """Falla al descargar o validar un paquete de reglas externas."""
+    """Falla al leer o validar un paquete de reglas externas."""
 
     def __init__(
         self,
         presets: tuple[Preset, ...],
         message: str,
-        *,
-        offline: bool = False,
     ) -> None:
         super().__init__(message)
         self.presets = presets
-        self.offline = offline
 
 
 def _js_nodes_label(device: Joystick | None) -> str:
@@ -158,6 +156,7 @@ class DeviceManager(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         self.host = host
         self.store = store
+        self.external = ExternalRules()
         self.parent_window = parent
         self.on_changed = on_changed
         self._connected: list[Joystick] = []
@@ -182,18 +181,16 @@ class DeviceManager(Gtk.Box):
         self._steam_rule_count = 0
         self._gdu_rule_count = 0
         self._blacklist_rule_count = 0
-        self._steam_rule_total = len(STEAM)
-        self._gdu_rule_total = len(GAME_DEVICES)
-        self._blacklist_rule_total = len(JOYSTICK_BLACKLIST)
+        self._steam_rule_total = 0
+        self._gdu_rule_total = 0
+        self._blacklist_rule_total = 0
         self._uinput_available = True
         self._rows: list[tuple[Adw.PreferencesGroup, Gtk.Widget]] = []
         self._row_identities: dict[Gtk.Widget, str] = {}
         self._live_order: list[str] = []
         self._animating_rows: set[str] = set()
         self._controls: list[Gtk.Widget] = []
-        self._preset_update_buttons: dict[
-            tuple[Preset, ...], Gtk.Button
-        ] = {}
+        self._preset_zip_buttons: list[Gtk.Button] = []
         self._busy = False
         self._updating = False
 
@@ -235,8 +232,9 @@ class DeviceManager(Gtk.Box):
         self.external_group = Adw.PreferencesGroup(
             title=tr("Reglas externas"),
             description=tr(
-                "Paquetes opcionales de reglas udev. Se descargan de su "
-                "proyecto original al activarlos."
+                "Reglas de terceros para mejorar mandos en Steam/SteamVR u "
+                "ocultar falsos joysticks. Usá el interruptor para las "
+                "incluidas o la carpeta para tu propio ZIP/TAR.GZ."
             ),
         )
         self.external_group.set_separate_rows(True)
@@ -256,7 +254,7 @@ class DeviceManager(Gtk.Box):
             "notify::active", self._on_steam_toggled
         )
         self.steam_switch.add_css_class("device-card")
-        self._add_preset_update_button(self.steam_switch, STEAM)
+        self._add_preset_zip_button(self.steam_switch, STEAM)
         self._enable_subtitle_links(self.steam_switch)
         self.external_group.add(self.steam_switch)
 
@@ -271,7 +269,7 @@ class DeviceManager(Gtk.Box):
         self.gdu_switch.set_use_markup(True)
         self.gdu_switch.connect("notify::active", self._on_gdu_toggled)
         self.gdu_switch.add_css_class("device-card")
-        self._add_preset_update_button(self.gdu_switch, GAME_DEVICES)
+        self._add_preset_zip_button(self.gdu_switch, GAME_DEVICES)
         self._enable_subtitle_links(self.gdu_switch)
         self.external_group.add(self.gdu_switch)
 
@@ -289,7 +287,7 @@ class DeviceManager(Gtk.Box):
             "notify::active", self._on_blacklist_toggled
         )
         self.blacklist_switch.add_css_class("device-card")
-        self._add_preset_update_button(
+        self._add_preset_zip_button(
             self.blacklist_switch, JOYSTICK_BLACKLIST
         )
         self._enable_subtitle_links(self.blacklist_switch)
@@ -396,19 +394,54 @@ class DeviceManager(Gtk.Box):
         self._update_preset_tooltips()
         self._apply_sensitivity()
 
+    def _preset_archives(
+        self, presets: tuple[Preset, ...]
+    ) -> dict[str, bytes]:
+        """Archivos retenidos por el usuario para estos paquetes."""
+        archives: dict[str, bytes] = {}
+        for preset in presets:
+            data = self.external.archive_bytes(preset)
+            if data is not None:
+                archives[preset.id] = data
+        return archives
+
+    def _preset_names(self, presets: tuple[Preset, ...]) -> set[str]:
+        """Nombres finales de las reglas del archivo vigente de cada paquete."""
+        names: set[str] = set()
+        for preset in presets:
+            stored = self.external.filenames(preset)
+            if stored is not None:
+                names.update(stored)
+                continue
+            try:
+                names.update(
+                    preset_filenames(
+                        (preset,),
+                        archives=self._preset_archives((preset,)),
+                    )
+                )
+            except (OSError, ValueError):
+                continue
+        return names
+
     def set_installed_rules(self, rules: list) -> None:
         filenames = {
             rule.filename for rule in rules if rule.kind == "preset"
         }
-        steam_files = preset_filenames(STEAM)
-        gdu_files = preset_filenames(GAME_DEVICES)
-        blacklist_files = preset_filenames(JOYSTICK_BLACKLIST)
-        self._steam_installed = steam_files <= filenames
-        self._gdu_installed = gdu_files <= filenames
-        self._blacklist_installed = blacklist_files <= filenames
+        steam_files = self._preset_names(STEAM)
+        gdu_files = self._preset_names(GAME_DEVICES)
+        blacklist_files = self._preset_names(JOYSTICK_BLACKLIST)
+        self._steam_installed = bool(steam_files) and steam_files <= filenames
+        self._gdu_installed = bool(gdu_files) and gdu_files <= filenames
+        self._blacklist_installed = (
+            bool(blacklist_files) and blacklist_files <= filenames
+        )
         self._steam_rule_count = len(steam_files & filenames)
         self._gdu_rule_count = len(gdu_files & filenames)
         self._blacklist_rule_count = len(blacklist_files & filenames)
+        self._steam_rule_total = len(steam_files)
+        self._gdu_rule_total = len(gdu_files)
+        self._blacklist_rule_total = len(blacklist_files)
         self._update_preset_tooltips()
         if (
             self._pending_steam is not None
@@ -426,7 +459,6 @@ class DeviceManager(Gtk.Box):
         ):
             self._pending_blacklist = None
         self._update_preset_switches()
-        self._update_preset_buttons()
 
     def _update_preset_switches(self) -> None:
         if self._updating:
@@ -516,44 +548,203 @@ class DeviceManager(Gtk.Box):
         launcher.launch(self.get_root(), None, None)
         return True
 
-    def _add_preset_update_button(
+    def _add_preset_zip_button(
         self, row: Adw.SwitchRow, presets: tuple[Preset, ...]
     ) -> None:
-        """Agrega el botón para actualizar un paquete externo puntual."""
-        button = Gtk.Button(icon_name="view-refresh-symbolic")
+        """Agrega el botón para elegir un ZIP o TAR.GZ de reglas."""
+        button = Gtk.Button(icon_name="folder-open-symbolic")
         button.add_css_class("flat")
+        button.add_css_class("preset-zip-button")
         button.set_valign(Gtk.Align.CENTER)
         button.set_tooltip_text(
             tr(
-                "Buscar actualizaciones de {name}",
+                "Elegir el ZIP o TAR.GZ de {name} e instalar sus reglas",
                 name=self._preset_group_name(presets),
             )
         )
         button.connect(
-            "clicked", lambda _button: self.update_preset_group(presets)
+            "clicked", lambda _button: self.choose_preset_zip(presets)
         )
-        button.set_sensitive(False)
         row.add_suffix(button)
-        self._preset_update_buttons[presets] = button
+        # Adw.SwitchRow agrega su interruptor al principio del área de
+        # sufijos.  Reordenamos el botón para que quede a la izquierda.
+        switch = row.get_activatable_widget()
+        parent = switch.get_parent() if switch is not None else None
+        if isinstance(parent, Gtk.Box):
+            parent.reorder_child_after(button, None)
+        self._preset_zip_buttons.append(button)
 
-    def _update_preset_buttons(self) -> None:
-        installed = {
-            STEAM: (self._steam_installed, self._pending_steam),
-            GAME_DEVICES: (self._gdu_installed, self._pending_gdu),
-            JOYSTICK_BLACKLIST: (
-                self._blacklist_installed,
-                self._pending_blacklist,
-            ),
-        }
-        for presets, button in self._preset_update_buttons.items():
-            is_installed, pending = installed.get(presets, (False, None))
-            button.set_sensitive(
-                bool(
-                    not self._busy
-                    and is_installed
-                    and pending is not False
-                )
+    def choose_preset_zip(self, presets: tuple[Preset, ...]) -> None:
+        """Pide al usuario un archivo y descubre las reglas que contiene."""
+        if self._busy:
+            return
+        dialog = Gtk.FileDialog()
+        dialog.set_title(
+            tr(
+                "Elegir el ZIP o TAR.GZ de {name}",
+                name=self._preset_group_name(presets),
             )
+        )
+        dialog.set_modal(True)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        archive_filter = Gtk.FileFilter()
+        archive_filter.set_name(tr("Archivos ZIP o TAR.GZ"))
+        for pattern in (
+            "*.zip",
+            "*.ZIP",
+            "*.tar.gz",
+            "*.TAR.GZ",
+            "*.tgz",
+            "*.TGZ",
+        ):
+            archive_filter.add_pattern(pattern)
+        filters.append(archive_filter)
+        dialog.set_filters(filters)
+        dialog.set_default_filter(archive_filter)
+        parent = self.get_root() or self.parent_window
+        dialog.open(
+            parent,
+            None,
+            self._on_preset_zip_selected,
+            presets,
+        )
+
+    def _on_preset_zip_selected(
+        self,
+        dialog: Gtk.FileDialog,
+        result: Gio.AsyncResult,
+        presets: tuple[Preset, ...],
+    ) -> None:
+        try:
+            selected = dialog.open_finish(result)
+        except GLib.Error:
+            return
+        path = selected.get_path() if selected is not None else None
+        if path:
+            self.install_preset_zip(presets, path)
+
+    def install_preset_zip(
+        self, presets: tuple[Preset, ...], path: str
+    ) -> None:
+        """Instala en el momento las reglas descubiertas en el archivo."""
+        if self._busy:
+            return
+        preset = presets[0]
+        if not matches_zip_name(preset, path):
+            self._show_error(
+                tr(
+                    "El archivo no corresponde a {name}",
+                    name=self._preset_group_name(presets),
+                ),
+                tr(
+                    "El archivo {filename} pertenece a otro paquete. Elegí "
+                    "el ZIP o TAR.GZ de {name}.",
+                    filename=Path(path).name,
+                    name=self._preset_group_name(presets),
+                ),
+            )
+            return
+        self._set_busy(True, tr("Preparando reglas externas…"))
+        thread = threading.Thread(
+            target=self._install_preset_zip_worker,
+            args=(presets, path),
+            name="udev-rule-generator-preset-zip",
+            daemon=True,
+        )
+        thread.start()
+
+    def _install_preset_zip_worker(
+        self, presets: tuple[Preset, ...], path: str
+    ) -> None:
+        preset = presets[0]
+        try:
+            data = Path(path).read_bytes()
+            if not archive_matches_preset(data, preset):
+                raise ValueError(
+                    tr(
+                        "El archivo no contiene reglas de {name}.",
+                        name=preset.title,
+                    )
+                )
+            discovery = discover_archive(data, preset)
+            previous = self._preset_names(presets)
+            removed = sorted(previous - set(discovery.names))
+            GLib.idle_add(
+                self._set_status,
+                tr(
+                    "Esperando el diálogo de autenticación de GNOME/polkit…"
+                ),
+            )
+            self.external.store(preset, data, discovery.names)
+            apply_rule_changes(
+                self.host,
+                discovery.files,
+                removed,
+                trigger=presets_trigger(presets),
+            )
+        except Exception as exc:  # noqa: BLE001 (se muestra al usuario)
+            GLib.idle_add(self._preset_zip_failed, presets, str(exc))
+            return
+        GLib.idle_add(
+            self._preset_zip_finished,
+            presets,
+            len(discovery.files),
+            len(discovery.skipped),
+        )
+
+    def _preset_zip_finished(
+        self,
+        presets: tuple[Preset, ...],
+        count: int,
+        skipped: int,
+    ) -> bool:
+        self._set_busy(False)
+        self._apply_sensitivity()
+        self._mark_preset_installed(presets, True)
+        if skipped:
+            message = tr(
+                "Reglas externas instaladas ({count} archivos). Se "
+                "omitieron {skipped} archivos no utilizables.",
+                count=count,
+                skipped=skipped,
+            )
+        else:
+            message = tr(
+                "Reglas externas instaladas ({count} archivos).",
+                count=count,
+            )
+        self.on_changed(message)
+        return False
+
+    def _preset_zip_failed(
+        self, presets: tuple[Preset, ...], message: str
+    ) -> bool:
+        self._set_busy(False)
+        self._apply_sensitivity()
+        self._show_error(
+            tr("No se pudieron instalar las reglas"),
+            tr(
+                "No se pudieron instalar las reglas de {name} desde el "
+                "archivo elegido.\n\nDetalle: {error}",
+                name=self._preset_group_name(presets),
+                error=message,
+            ),
+        )
+        return False
+
+    def _mark_preset_installed(
+        self, presets: tuple[Preset, ...], installed: bool
+    ) -> None:
+        if presets is STEAM:
+            self._steam_installed = installed
+            self._pending_steam = None
+        elif presets is GAME_DEVICES:
+            self._gdu_installed = installed
+            self._pending_gdu = None
+        elif presets is JOYSTICK_BLACKLIST:
+            self._blacklist_installed = installed
+            self._pending_blacklist = None
+        self._update_preset_switches()
 
     @staticmethod
     def _find_listbox(widget: Gtk.Widget) -> Gtk.ListBox | None:
@@ -2301,7 +2492,7 @@ class DeviceManager(Gtk.Box):
                 self._pending_blacklist,
             )
         ):
-            self._set_busy(True, tr("Descargando reglas externas…"))
+            self._set_busy(True, tr("Preparando reglas externas…"))
         else:
             self._set_busy(True)
         thread = threading.Thread(
@@ -2468,7 +2659,6 @@ class DeviceManager(Gtk.Box):
                 self._preset_failed,
                 exc.presets,
                 str(exc),
-                exc.offline,
             )
             return
         except Exception as exc:  # noqa: BLE001 (se muestra al usuario)
@@ -2480,10 +2670,10 @@ class DeviceManager(Gtk.Box):
         self,
         preset_changes: tuple[tuple[tuple[Preset, ...], bool | None], ...],
     ) -> tuple[dict[str, str], list[str], bool]:
-        """Descarga los paquetes a activar y lista los que se quitan.
+        """Prepara los paquetes incluidos a activar y los que se quitan.
 
-        Desactivar un paquete no necesita internet: solo se borran los
-        archivos conocidos de ese paquete.
+        Activar copia las reglas incluidas en la aplicación; desactivar solo
+        borra los archivos conocidos de ese paquete.
         """
         install: dict[str, str] = {}
         removed: list[str] = []
@@ -2492,16 +2682,17 @@ class DeviceManager(Gtk.Box):
             if desired is None:
                 continue
             if not desired:
-                removed.extend(preset_filenames(presets))
+                removed.extend(sorted(self._preset_names(presets)))
                 continue
             try:
-                install.update(fetch_preset_group(presets))
-            except PresetDownloadError as exc:
-                raise _PresetError(
-                    presets,
-                    str(exc),
-                    offline=isinstance(exc, PresetOfflineError),
-                ) from exc
+                install.update(
+                    preset_files(
+                        presets,
+                        archives=self._preset_archives(presets),
+                    )
+                )
+            except (OSError, ValueError) as exc:
+                raise _PresetError(presets, str(exc)) from exc
             trigger_add = trigger_add or presets_trigger(presets) == "add"
         return install, removed, trigger_add
 
@@ -2535,21 +2726,18 @@ class DeviceManager(Gtk.Box):
         self,
         presets: tuple[Preset, ...],
         message: str,
-        offline: bool = False,
     ) -> bool:
-        """Avisa que una regla externa no se pudo preparar."""
+        """Avisa que una regla externa incluida no se pudo preparar."""
         self._discard_pending_presets(presets)
         self._set_busy(False)
         self.reload()
         self._update_preset_switches()
         self._show_error(
-            tr("Sin conexión a internet")
-            if offline
-            else tr("No se pudieron instalar las reglas"),
+            tr("No se pudieron instalar las reglas"),
             tr(
-                "No se pudieron descargar las reglas de {name}, así que el "
-                "interruptor volvió a su estado anterior y no se modificó "
-                "el sistema.\n\nDetalle: {error}",
+                "No se pudieron leer las reglas de {name} incluidas en la "
+                "aplicación, así que el interruptor volvió a su estado "
+                "anterior y no se modificó el sistema.\n\nDetalle: {error}",
                 name=self._preset_group_name(presets),
                 error=message,
             ),
@@ -2596,132 +2784,6 @@ class DeviceManager(Gtk.Box):
             return tr("game-devices-udev")
         return tr("udev-joystick-blacklist")
 
-    def update_active_presets(self) -> None:
-        """Actualiza solo los paquetes externos que están activados."""
-        if self._busy:
-            return
-        groups = self._active_preset_groups()
-        if not groups:
-            self.on_changed(tr("No hay reglas externas activadas."))
-            return
-        self._start_preset_update(groups)
-
-    def _active_preset_groups(self) -> tuple[tuple[Preset, ...], ...]:
-        return tuple(
-            group
-            for group, installed, pending in (
-                (STEAM, self._steam_installed, self._pending_steam),
-                (GAME_DEVICES, self._gdu_installed, self._pending_gdu),
-                (
-                    JOYSTICK_BLACKLIST,
-                    self._blacklist_installed,
-                    self._pending_blacklist,
-                ),
-            )
-            if installed and pending is not False
-        )
-
-    def update_preset_group(self, presets: tuple[Preset, ...]) -> None:
-        """Actualiza un paquete externo puntual."""
-        if self._busy:
-            return
-        button = self._preset_update_buttons.get(presets)
-        if button is not None and not button.get_sensitive():
-            return
-        self._start_preset_update((presets,))
-
-    def _start_preset_update(
-        self, groups: tuple[tuple[Preset, ...], ...]
-    ) -> None:
-        self._set_busy(True, tr("Descargando reglas externas…"))
-        thread = threading.Thread(
-            target=self._update_presets_worker,
-            args=(groups,),
-            name="udev-rule-generator-presets",
-            daemon=True,
-        )
-        thread.start()
-
-    def _update_presets_worker(
-        self, groups: tuple[tuple[Preset, ...], ...]
-    ) -> None:
-        try:
-            downloaded: dict[str, str] = {}
-            for group in groups:
-                downloaded.update(fetch_preset_group(group))
-            installed: dict[str, str] = {}
-            for group in groups:
-                for preset in group:
-                    try:
-                        installed[preset.install_name] = self.host.read_text(
-                            f"{RULES_DIR}/{preset.install_name}"
-                        )
-                    except HostError:
-                        continue
-            changed = {
-                name: content
-                for name, content in downloaded.items()
-                if not preset_is_current(installed.get(name), content)
-            }
-            if changed:
-                GLib.idle_add(
-                    self._set_status,
-                    tr(
-                        "Esperando el diálogo de autenticación de "
-                        "GNOME/polkit…"
-                    ),
-                )
-                apply_rule_changes(
-                    self.host,
-                    changed,
-                    [],
-                    trigger=presets_trigger(
-                        [
-                            preset
-                            for group in groups
-                            for preset in group
-                            if preset.install_name in changed
-                        ]
-                    ),
-                )
-        except PresetDownloadError as exc:
-            GLib.idle_add(
-                self._update_presets_failed,
-                str(exc),
-                isinstance(exc, PresetOfflineError),
-            )
-            return
-        except Exception as exc:  # noqa: BLE001 (se muestra al usuario)
-            GLib.idle_add(
-                self._update_presets_failed, str(exc), False
-            )
-            return
-        GLib.idle_add(self._update_presets_finished, len(changed))
-
-    def _update_presets_finished(self, count: int) -> bool:
-        self._set_busy(False)
-        if count == 0:
-            message = tr("Las reglas externas ya están actualizadas.")
-        elif count == 1:
-            message = tr("Reglas externas actualizadas (1 archivo).")
-        else:
-            message = tr(
-                "Reglas externas actualizadas ({count} archivos).",
-                count=count,
-            )
-        self.on_changed(message)
-        return False
-
-    def _update_presets_failed(self, message: str, offline: bool) -> bool:
-        self._set_busy(False)
-        heading = (
-            tr("Sin conexión a internet")
-            if offline
-            else tr("No se pudieron actualizar las reglas externas")
-        )
-        self._show_error(heading, message)
-        return False
-
     def _set_status(self, message: str) -> bool:
         """Cambia el texto de la barra inferior desde un hilo de trabajo."""
         self.pending_label.set_text(message)
@@ -2737,7 +2799,8 @@ class DeviceManager(Gtk.Box):
         self.gdu_switch.set_sensitive(not busy)
         self.blacklist_switch.set_sensitive(not busy)
         self.master_switch.set_sensitive(not busy)
-        self._update_preset_buttons()
+        for button in self._preset_zip_buttons:
+            button.set_sensitive(not busy)
         self.apply_button.set_sensitive(
             not busy
             and bool(
@@ -2773,7 +2836,8 @@ class DeviceManager(Gtk.Box):
         self.gdu_switch.set_sensitive(enabled)
         self.blacklist_switch.set_sensitive(enabled)
         self.master_switch.set_sensitive(enabled)
-        self._update_preset_buttons()
+        for button in self._preset_zip_buttons:
+            button.set_sensitive(enabled)
 
     def _show_error(self, heading: str, body: str) -> None:
         dialog = Adw.AlertDialog(heading=heading, body=body)

@@ -68,6 +68,26 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.19.0" date="2026-12-03">
+      <description>
+        <p>
+          Disables network access for the whole Flatpak with
+          --unshare=network, so neither the GUI nor the CLI can download
+          anything at runtime.
+        </p>
+        <p>
+          The manifest now downloads and retains the stable release ZIP of
+          each external rule project. The external-rule updater is gone: the
+          app discovers every .rules file inside a ZIP and only copies or
+          deletes those files.
+        </p>
+        <p>
+          Replaces each external-rule refresh button with a folder button that
+          accepts any ZIP or TAR.GZ version of the project, verifies its
+          contents, and installs or replaces its rules immediately.
+        </p>
+      </description>
+    </release>
     <release version="1.18.1" date="2026-12-02">
       <description>
         <p>

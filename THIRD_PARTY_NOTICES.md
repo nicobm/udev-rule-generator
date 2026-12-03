@@ -9,9 +9,11 @@ The `60-steam-input.rules` and `60-steam-vr.rules` files come from
 - License: MIT
 - Copyright: 2018 Valve Software
 
-They are not bundled with the application: it downloads them from the
-upstream project over HTTPS when the user enables that optional source, and
-installs them only after validating the downloaded text.
+The Flatpak manifest downloads the stable upstream ZIP during the build and
+includes it in the installed application. The application itself has no
+network access: it only discovers the `.rules` files inside the retained ZIP
+and copies or deletes them when the user enables or disables that optional
+source.
 
 ## game-devices-udev
 
@@ -22,8 +24,9 @@ The `*-gdu.rules` files come from **game-devices-udev** by Fabian Bornschein
 - License: MIT
 - Copyright: 2017-2026 Fabian Bornschein
 
-They are downloaded from the upstream project when the user enables that
-optional source; they are not installed by default.
+The Flatpak manifest downloads the stable upstream ZIP during the build and
+includes it in the installed application. The application discovers its
+`.rules` files at runtime; they are not installed by default.
 
 ## udev-joystick-blacklist
 
@@ -33,10 +36,12 @@ The `after_kernel_4_9/51-these-are-not-joysticks.rules` file comes from
 - GitHub: https://github.com/denilsonsa/udev-joystick-blacklist
 - License: Public domain
 
-It is downloaded unchanged (with only the installation filename changed by the
-application) from the upstream project when the user enables that optional
-source; it is not installed by default. The upstream project states that it is
-released into the public domain, without warranty.
+The Flatpak manifest downloads the upstream ZIP at a fixed commit during the
+build and includes it in the installed application. At runtime the application
+selects the recommended `after_kernel_4_9` variant from that ZIP (with only
+the installation filename changed) and skips the `-rm` variants. It is not
+installed by default. The upstream project states that it is released into the
+public domain, without warranty.
 
 ## MIT license
 

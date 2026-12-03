@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.19.0 - 2026-12-03
+
+- Disables network access for the whole Flatpak with `--unshare=network`: the
+  GUI wrapper and the CLI wrapper can no longer open sockets, resolve hosts,
+  or download anything at runtime.
+- The manifest now downloads the stable release ZIP of every external rule
+  project at build time: steam-devices 1.0.0.61, game-devices-udev 1.1, and a
+  fixed udev-joystick-blacklist commit. The ZIPs are pinned with SHA-256 and
+  retained inside the installed application.
+- Removes the external-rule updater. The application only copies the rules it
+  discovers inside a ZIP to `/etc/udev/rules.d` and deletes them when the
+  package is disabled.
+- Discovers every `.rules` file in a ZIP or TAR.GZ without a hardcoded file
+  list, applies the package prefix (`71-` or `65-`), skips rules with
+  executable directives other than the reviewed Valve `udevadm` command, and
+  keeps the deepest copy when an archive contains several variants of the same
+  rule.
+- Replaces the refresh button next to each **External rules** row with a
+  folder button that appears when hovering the card. Versions are not
+  hardcoded: it accepts a ZIP or TAR.GZ from
+  the project, including newer releases and bare version names such as
+  `1.2.zip`. The app rejects archives that belong to another package and
+  verifies the project root or characteristic `.rules` names before
+  installing. It then installs or replaces the rules immediately. The chosen
+  archive is retained in the user configuration.
+- Adds `tools/pin_manifest_sources.py` so maintainers can refresh the pinned
+  ZIPs and their SHA-256 in the manifest.
+- `build-flatpak.py` installs `org.gnome.Platform` and `org.gnome.Sdk` in the
+  system installation whenever a system-wide Flathub remote exists, instead
+  of duplicating them in the user installation.
+
 ## 1.18.1 - 2026-12-02
 
 - Shows the upstream project URL of every **External rules** package as a

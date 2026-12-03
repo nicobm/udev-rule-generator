@@ -76,6 +76,19 @@ STYLESHEET = """
   min-height: 72px;
 }
 
+/* El selector de archivo de las reglas externas aparece al pasar el
+   puntero por la tarjeta, o al enfocarlo con el teclado. */
+.preset-zip-button {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.device-card:hover .preset-zip-button,
+.preset-zip-button:focus,
+.preset-zip-button:focus-visible {
+  opacity: 1;
+}
+
 /* Las tarjetas son clickeables, pero no cambian al pasar el puntero. */
 list.boxed-list-separate > row.device-card:not(.expander):not(:selected).activatable:hover,
 list.boxed-list-separate > row.device-card:not(.expander):not(:selected).activatable:active,

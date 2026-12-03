@@ -68,8 +68,21 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         application.shutdown()
         result = 130
-    finally:
+    if application.activated:
         _log(tr("Cerrando…"))
+    elif result == 0:
+        _log(
+            tr(
+                "Ya había una instancia abierta; se le pidió que se muestre."
+            )
+        )
+    else:
+        _log(
+            tr(
+                "No se pudo iniciar la aplicación (código {code}).",
+                code=result,
+            )
+        )
     return result
 
 

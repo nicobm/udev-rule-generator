@@ -80,7 +80,6 @@ class MainWindow(Adw.ApplicationWindow):
         menu = Gio.Menu()
         menu.append(tr("Exportar"), "app.export")
         menu.append(tr("Importar"), "app.import")
-        menu.append(tr("Actualizar reglas externas"), "app.update")
         menu.append(tr("Dispositivos ocultos"), "app.hidden")
         menu.append(tr("Test de reglas"), "app.test")
         if test_mode_enabled():
@@ -129,12 +128,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.toast_overlay.set_child(scroller)
         toolbar.set_content(self.toast_overlay)
         self.set_content(toolbar)
-
-    def update_presets(self) -> None:
-        """Actualiza las reglas externas que están activadas."""
-        if self._closed:
-            return
-        self.manager.update_active_presets()
 
     def refresh(self, *, silent: bool = False, notify: bool = True) -> None:
         """Vuelve a detectar joysticks en segundo plano."""

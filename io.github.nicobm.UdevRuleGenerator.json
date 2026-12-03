@@ -9,7 +9,7 @@
         "--device=input",
         "--device=dri",
         "--talk-name=org.freedesktop.Flatpak",
-        "--share=network"
+        "--unshare=network"
     ],
     "modules": [
         {
@@ -18,6 +18,10 @@
             "build-commands": [
                 "install -d /app/lib/udev-rule-generator /app/bin /app/share/applications /app/share/metainfo /app/share/icons/hicolor/scalable/apps /app/share/doc/udev-rule-generator",
                 "cp -a udev_rule_generator gui /app/lib/udev-rule-generator/",
+                "rm -rf /app/lib/udev-rule-generator/udev_rule_generator/data/presets",
+                "install -d /app/lib/udev-rule-generator/udev_rule_generator/data/presets",
+                "cp -a preset-data/. /app/lib/udev-rule-generator/udev_rule_generator/data/presets/",
+                "find /app/lib/udev-rule-generator -name __pycache__ -type d -prune -exec rm -rf '{}' +",
                 "install -Dm755 flatpak/udev-rule-generator.py /app/bin/udev-rule-generator",
                 "install -Dm755 flatpak/udev-rule-generator-gui.py /app/bin/udev-rule-generator-gui",
                 "install -Dm644 gui/data/io.github.nicobm.UdevRuleGenerator.desktop /app/share/applications/io.github.nicobm.UdevRuleGenerator.desktop",
@@ -41,8 +45,30 @@
                         "**/__pycache__",
                         "*.pyc",
                         ".github",
-                        "tests"
+                        "tests",
+                        "preset-data"
                     ]
+                },
+                {
+                    "type": "file",
+                    "url": "https://github.com/ValveSoftware/steam-devices/archive/refs/tags/v1.0.0.61.zip",
+                    "sha256": "e4134dfb10cbab3ea453252729ed7d9786f37cdf216c7571aab900b878798586",
+                    "dest": "preset-data",
+                    "dest-filename": "steam-devices.zip"
+                },
+                {
+                    "type": "file",
+                    "url": "https://codeberg.org/fabiscafe/game-devices-udev/archive/1.1.zip",
+                    "sha256": "09f09835286bc3b3ccf537df7f878b11d33e24f497ff26a8e3210484db442881",
+                    "dest": "preset-data",
+                    "dest-filename": "game-devices-udev.zip"
+                },
+                {
+                    "type": "file",
+                    "url": "https://github.com/denilsonsa/udev-joystick-blacklist/archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip",
+                    "sha256": "8a86963629af7053e46c2af9c88ffac64acd19011707834dea286741bcb28265",
+                    "dest": "preset-data",
+                    "dest-filename": "udev-joystick-blacklist.zip"
                 }
             ]
         }

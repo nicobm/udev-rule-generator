@@ -11,9 +11,11 @@ Dentro del toolbox instala lo que falte con dnf.  En distribuciones sin
 toolbox no toca el sistema: imprime el comando de instalación y sale.
 
 El manifiesto usa org.gnome.Platform/Sdk 51 (GTK4 + libadwaita + PyGObject)
-y no necesita dependencias Python externas.  El resultado se exporta a
-repo/ y se instala desde un remoto local deshabilitado, igual que en los
-otros proyectos del autor.
+y no necesita dependencias Python externas.  Si la instalación del sistema
+tiene un remoto Flathub, el runtime y el SDK se instalan ahí para no
+duplicarlos en la instalación del usuario.  El resultado se exporta a repo/
+y se instala desde un remoto local deshabilitado, igual que en los otros
+proyectos del autor.
 """
 
 from __future__ import annotations
@@ -50,9 +52,11 @@ HELP_TEXT = """\
 # toolbox no toca el sistema: imprime el comando de instalación y sale.
 #
 # El manifiesto usa org.gnome.Platform/Sdk 51 (GTK4 + libadwaita + PyGObject)
-# y no necesita dependencias Python externas.  El resultado se exporta a
-# repo/ y se instala desde un remoto local deshabilitado, igual que en los
-# otros proyectos del autor.
+# y no necesita dependencias Python externas.  Si la instalación del sistema
+# tiene un remoto Flathub, el runtime y el SDK se instalan ahí para no
+# duplicarlos en la instalación del usuario.  El resultado se exporta a repo/
+# y se instala desde un remoto local deshabilitado, igual que en los otros
+# proyectos del autor.
 """
 
 
@@ -166,6 +170,14 @@ def install_flatpak_ref(ref: str) -> bool:
     if flatpak_ref_installed(ref):
         return True
 
+    # Si Flathub existe en la instalación del sistema, las dependencias van
+    # ahí para no duplicar runtime y SDK en la instalación del usuario.
+    if flatpak_has_remote("--system", "flathub"):
+        print(f"Instalando {ref} desde flathub (sistema)...")
+        return run_ok(
+            ["flatpak", "install", "-y", "--system", "flathub", ref]
+        )
+
     for remote in ("flathub", "flathub-verified_floss", "flathub-floss", "fedora"):
         if flatpak_has_remote("--user", remote):
             print(f"Instalando {ref} desde {remote} (usuario)...")
@@ -175,7 +187,9 @@ def install_flatpak_ref(ref: str) -> bool:
     for remote in ("flathub", "flathub-verified_floss", "flathub-floss", "fedora"):
         if flatpak_has_remote("--system", remote):
             print(f"Instalando {ref} desde {remote} (sistema)...")
-            if run_ok(["flatpak", "install", "-y", remote, ref]):
+            if run_ok(
+                ["flatpak", "install", "-y", "--system", remote, ref]
+            ):
                 return True
 
     if not flatpak_has_remote("--user", "flathub"):

@@ -225,72 +225,88 @@ _EN.update(
             "Could not apply the changes"
         ),
         "No se pudieron instalar las reglas": "Could not install the rules",
-        "No se pudieron descargar las reglas de {name}, así que el "
-        "interruptor volvió a su estado anterior y no se modificó el sistema."
-        "\n\nDetalle: {error}": (
-            "The {name} rules could not be downloaded, so the switch went "
-            "back to its previous state and the system was not modified."
-            "\n\nDetails: {error}"
+        "No se pudieron leer las reglas de {name} incluidas en la "
+        "aplicación, así que el interruptor volvió a su estado anterior y "
+        "no se modificó el sistema.\n\nDetalle: {error}": (
+            "The {name} rules bundled with the application could not be "
+            "read, so the switch went back to its previous state and the "
+            "system was not modified.\n\nDetails: {error}"
         ),
-        "El origen de {name} no es un servidor HTTPS permitido.": (
-            "The source of {name} is not an allowed HTTPS server."
+        "No se pudo leer el archivo incluido {name}: {error}": (
+            "Could not read the bundled file {name}: {error}"
         ),
-        "El servidor redirigió {name} a un origen no permitido.": (
-            "The server redirected {name} to a source that is not allowed."
-        ),
-        "El servidor respondió {code} al descargar {name}.": (
-            "The server answered {code} while downloading {name}."
-        ),
-        "No hay conexión a internet para descargar {name}.": (
-            "There is no internet connection to download {name}."
-        ),
-        "No se pudo contactar el servidor para descargar {name}: {error}": (
-            "Could not reach the server to download {name}: {error}"
-        ),
-        "El servidor no respondió a tiempo al descargar {name}.": (
-            "The server did not answer in time while downloading {name}."
-        ),
-        "No se pudo descargar {name}: {error}": (
-            "Could not download {name}: {error}"
-        ),
-        "El archivo {name} supera el tamaño máximo permitido.": (
-            "The file {name} is larger than the allowed maximum."
-        ),
-        "El archivo {name} no es texto UTF-8 válido.": (
-            "The file {name} is not valid UTF-8 text."
-        ),
-        "Buscar actualizaciones de {name}": "Check {name} for updates",
         "udev-joystick-blacklist": "udev-joystick-blacklist",
-        "Paquetes opcionales de reglas udev. Se descargan de su proyecto "
-        "original al activarlos.": (
-            "Optional udev rule packages. They are downloaded from their "
-            "original project when enabled."
+        "Reglas de terceros para mejorar mandos en Steam/SteamVR u "
+        "ocultar falsos joysticks. Usá el interruptor para las incluidas "
+        "o la carpeta para tu propio ZIP/TAR.GZ.": (
+            "Third-party rules to improve controllers in Steam/SteamVR or "
+            "hide fake joysticks. Use the switch for bundled rules or the "
+            "folder for your own ZIP/TAR.GZ."
         ),
-        "No hay reglas externas activadas.": (
-            "There are no external rules enabled."
+        "Preparando las reglas incluidas en la aplicación…": (
+            "Preparing the rules bundled with the application…"
         ),
-        "Descargando reglas externas…": "Downloading external rules…",
-        "Las reglas externas ya están actualizadas.": (
-            "The external rules are already up to date."
+        "Preparando reglas externas…": "Preparing external rules…",
+        "Elegir el ZIP o TAR.GZ de {name} e instalar sus reglas": (
+            "Choose the {name} ZIP or TAR.GZ and install its rules"
         ),
-        "Reglas externas actualizadas (1 archivo).": (
-            "External rules updated (1 file)."
+        "Elegir el ZIP o TAR.GZ de {name}": (
+            "Choose the {name} ZIP or TAR.GZ"
         ),
-        "Reglas externas actualizadas ({count} archivos).": (
-            "External rules updated ({count} files)."
+        "Archivos ZIP o TAR.GZ": "ZIP or TAR.GZ files",
+        "El archivo no corresponde a {name}": (
+            "The file does not match {name}"
         ),
-        "Sin conexión a internet": "No internet connection",
-        "No se pudieron actualizar las reglas externas": (
-            "Could not update the external rules"
+        "El archivo {filename} pertenece a otro paquete. Elegí el ZIP o "
+        "TAR.GZ de {name}.": (
+            "The file {filename} belongs to another package. Choose the "
+            "{name} ZIP or TAR.GZ."
         ),
-        "Actualizar reglas externas": "Update external rules",
-        "Descargando desde el origen de cada regla…": (
-            "Downloading from each rule's source…"
+        "El archivo no contiene reglas de {name}.": (
+            "The archive does not contain {name} rules."
+        ),
+        "Reglas externas instaladas ({count} archivos).": (
+            "External rules installed ({count} files)."
+        ),
+        "Reglas externas instaladas ({count} archivos). Se omitieron "
+        "{skipped} archivos no utilizables.": (
+            "External rules installed ({count} files). {skipped} unusable "
+            "files were skipped."
+        ),
+        "No se pudieron instalar las reglas de {name} desde el archivo "
+        "elegido.\n\nDetalle: {error}": (
+            "The rules from the chosen {name} archive could not be "
+            "installed.\n\nDetails: {error}"
+        ),
+        "El archivo {name} no es un ZIP ni un TAR.GZ válido.": (
+            "The file {name} is not a valid ZIP or TAR.GZ archive."
+        ),
+        "El archivo no contiene ningún archivo .rules utilizable.": (
+            "The archive does not contain any usable .rules files."
+        ),
+        "El archivo no contiene reglas utilizables.": (
+            "The archive does not contain usable rules."
+        ),
+        "El archivo de {name} es demasiado grande.": (
+            "The {name} archive is too large."
+        ),
+        "supera el tamaño máximo permitido": (
+            "exceeds the maximum allowed size"
+        ),
+        "otra copia de {name} dentro del archivo": (
+            "another copy of {name} inside the archive"
         ),
         "No se pudo aplicar el cambio, así que los interruptores de reglas "
         "externas volvieron a su estado anterior.\n\nDetalle: {error}": (
             "The change could not be applied, so the external rule switches "
             "went back to their previous state.\n\nDetails: {error}"
+        ),
+        "Ya había una instancia abierta; se le pidió que se muestre.": (
+            "Another instance was already open; it was asked to come to "
+            "the front."
+        ),
+        "No se pudo iniciar la aplicación (código {code}).": (
+            "The application could not start (code {code})."
         ),
         "Dispositivos ocultos": "Hidden devices",
         "Oculto": "Hidden",

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-import socket
+import io
+import tarfile
+import tempfile
 import unittest
-import urllib.error
 import urllib.parse
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -26,21 +28,19 @@ from udev_rule_generator.presets import (
     ALLOWED_HOSTS,
     GAME_DEVICES,
     JOYSTICK_BLACKLIST,
-    MAX_DOWNLOAD_BYTES,
     PRESETS,
     STEAM,
-    Preset,
-    PresetDownloadError,
-    PresetOfflineError,
+    archive_matches_preset,
     build_preset_content,
-    fetch_preset_group,
-    fetch_preset_text,
+    discover_archive,
     get_preset,
-    preset_body,
+    matches_zip_name,
     preset_filenames,
-    preset_is_current,
+    preset_files,
     presets_trigger,
+    read_bundled_zip,
     select_presets,
+    target_rule_name,
 )
 from udev_rule_generator.rules import (
     RuleAction,
@@ -267,59 +267,39 @@ class RuleTests(unittest.TestCase):
                 validate_rule_filename(bad)
 
 
-class _FakeResponse:
-    """Respuesta HTTP mínima para probar las descargas."""
-
-    def __init__(
-        self,
-        body: bytes,
-        url: str = "",
-        status: int = 200,
-    ) -> None:
-        self._body = body
-        self._url = url
-        self.status = status
-
-    def read(self, size: int = -1) -> bytes:
-        if size < 0:
-            return self._body
-        return self._body[:size]
-
-    def geturl(self) -> str:
-        return self._url
-
-    def __enter__(self) -> "_FakeResponse":
-        return self
-
-    def __exit__(self, *_exc) -> bool:
-        return False
-
-
 _STEAM_RULE = (
     'ACTION!="remove", SUBSYSTEM=="usb", '
     'ATTRS{idVendor}=="28de", MODE="0660", TAG+="uaccess"\n'
 )
 
 
-def _fake_urlopen(body: bytes = _STEAM_RULE.encode(), url: str | None = None):
-    def urlopen(request, **_options):
-        return _FakeResponse(
-            body, url=url or request.full_url
-        )
+def _archive_bytes(files: dict[str, str]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, text in files.items():
+            archive.writestr(name, text)
+    return buffer.getvalue()
 
-    return urlopen
+
+def _tar_gz_bytes(files: dict[str, str]) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, text in files.items():
+            data = text.encode("utf-8")
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
 
 
 class PresetTests(unittest.TestCase):
     def test_presets_are_defined(self) -> None:
-        self.assertEqual(len(STEAM), 2)
-        self.assertEqual(len(GAME_DEVICES), 28)
+        self.assertEqual(len(STEAM), 1)
+        self.assertEqual(len(GAME_DEVICES), 1)
         self.assertEqual(len(JOYSTICK_BLACKLIST), 1)
-        self.assertEqual(len(PRESETS), 31)
-        self.assertEqual(
-            {p.id for p in STEAM}, {"steam-input", "steam-vr"}
-        )
-        self.assertIn("8bitdo", {p.id for p in GAME_DEVICES})
+        self.assertEqual(len(PRESETS), 3)
+        self.assertEqual({p.id for p in STEAM}, {"steam-devices"})
+        self.assertEqual({p.id for p in GAME_DEVICES}, {"game-devices-udev"})
         self.assertEqual(
             PRESETS, STEAM + GAME_DEVICES + JOYSTICK_BLACKLIST
         )
@@ -329,10 +309,15 @@ class PresetTests(unittest.TestCase):
             parsed = urllib.parse.urlparse(preset.url)
             self.assertEqual(parsed.scheme, "https")
             self.assertIn(parsed.hostname, ALLOWED_HOSTS)
+            self.assertTrue(preset.zip_name.endswith(".zip"))
 
     def test_preset_content_has_upstream_source(self) -> None:
-        steam = build_preset_content(get_preset("steam-input"), _STEAM_RULE)
-        gdu = build_preset_content(get_preset("8bitdo"), _STEAM_RULE)
+        steam = build_preset_content(
+            get_preset("steam-devices"), _STEAM_RULE
+        )
+        gdu = build_preset_content(
+            get_preset("game-devices-udev"), _STEAM_RULE
+        )
         blacklist = build_preset_content(
             get_preset("joystick-blacklist"), _STEAM_RULE
         )
@@ -340,122 +325,217 @@ class PresetTests(unittest.TestCase):
         self.assertIn("fabiscafe/game-devices-udev", gdu)
         self.assertIn("denilsonsa/udev-joystick-blacklist", blacklist)
         self.assertIn("Public domain", blacklist)
-        self.assertIn(preset_body(steam).strip(), _STEAM_RULE.strip())
+        self.assertIn(_STEAM_RULE.strip(), steam)
 
-    def test_preset_body_ignores_the_header(self) -> None:
-        preset = get_preset("steam-input")
-        current = build_preset_content(preset, _STEAM_RULE)
-        older = build_preset_content(preset, _STEAM_RULE)
-        self.assertTrue(preset_is_current(current, older))
-        changed = build_preset_content(
-            preset, _STEAM_RULE + 'KERNEL=="input*", MODE="0660"\n'
+    def test_archive_filename_accepts_new_versions(self) -> None:
+        steam = get_preset("steam-devices")
+        for name in (
+            "steam-devices-1.0.0.61.zip",
+            "steam-devices-1.0.0.61.tar.gz",
+            "steam-devices-master.zip",
+            "steam-devices-2.0.zip",
+            "v9.9.tar.gz",
+            "1.2.zip",
+        ):
+            self.assertTrue(matches_zip_name(steam, name))
+        self.assertFalse(
+            matches_zip_name(steam, "game-devices-udev-1.2.zip")
         )
-        self.assertFalse(preset_is_current(current, changed))
-        self.assertFalse(preset_is_current(None, current))
+        self.assertFalse(matches_zip_name(steam, "steam-devices-1.2.txt"))
 
-    def test_legacy_header_is_ignored(self) -> None:
-        preset = get_preset("steam-input")
-        legacy = (
-            "# Instalado por udev-rule-generator 1.17.7\n"
-            "# Preconfigurada: Steam Input (Valve)\n"
-            "# Origen: https://github.com/ValveSoftware/steam-devices (MIT)\n"
-            "# Archivo original: 60-steam-input.rules\n"
-            f"{_STEAM_RULE}"
+        gdu = get_preset("game-devices-udev")
+        for name in (
+            "game-devices-udev-main.zip",
+            "game-devices-udev-main.tar.gz",
+            "game-devices-udev-1.1.zip",
+            "game-devices-udev-1.2.tar.gz",
+            "2.0.zip",
+        ):
+            self.assertTrue(matches_zip_name(gdu, name))
+        self.assertFalse(
+            matches_zip_name(gdu, "steam-devices-1.2.zip")
         )
-        current = build_preset_content(preset, _STEAM_RULE)
-        self.assertTrue(preset_is_current(legacy, current))
 
-    def test_preset_filenames_do_not_download(self) -> None:
-        with mock.patch(
-            "udev_rule_generator.presets.fetch_preset_text"
-        ) as fetch:
-            names = preset_filenames(PRESETS)
-        fetch.assert_not_called()
-        self.assertEqual(len(names), len(PRESETS))
-        self.assertIn("71-steam-input.rules", names)
-        self.assertIn("71-8bitdo-gdu.rules", names)
-        self.assertIn("65-these-are-not-joysticks.rules", names)
+        blacklist = get_preset("joystick-blacklist")
+        for name in (
+            "udev-joystick-blacklist-master.zip",
+            "udev-joystick-blacklist-1c5c9cc.zip",
+            "udev-joystick-blacklist-2.0.tar.gz",
+        ):
+            self.assertTrue(matches_zip_name(blacklist, name))
+        self.assertFalse(
+            matches_zip_name(blacklist, "game-devices-udev-1.2.zip")
+        )
+
+    def test_archive_content_identifies_the_package(self) -> None:
+        steam = get_preset("steam-devices")
+        gdu = get_preset("game-devices-udev")
+        blacklist = get_preset("joystick-blacklist")
+
+        steam_data = _archive_bytes(
+            {"steam-devices-9.9/60-steam-input.rules": _STEAM_RULE}
+        )
+        self.assertTrue(archive_matches_preset(steam_data, steam))
+        self.assertFalse(archive_matches_preset(steam_data, gdu))
+
+        gdu_data = _archive_bytes(
+            {"game-devices-udev-1.2/src/8bitdo-gdu.rules": _STEAM_RULE}
+        )
+        self.assertTrue(archive_matches_preset(gdu_data, gdu))
+        self.assertFalse(archive_matches_preset(gdu_data, steam))
+
+        flat_data = _archive_bytes({"8bitdo-gdu.rules": _STEAM_RULE})
+        self.assertTrue(archive_matches_preset(flat_data, gdu))
+
+        blacklist_data = _tar_gz_bytes(
+            {"51-these-are-not-joysticks.rules": _STEAM_RULE}
+        )
+        self.assertTrue(
+            archive_matches_preset(blacklist_data, blacklist)
+        )
+        self.assertFalse(
+            archive_matches_preset(blacklist_data, steam)
+        )
+
+    def test_target_names_use_the_package_prefix(self) -> None:
+        self.assertEqual(
+            target_rule_name(
+                get_preset("steam-devices"),
+                "steam-devices-master/60-steam-input.rules",
+            ),
+            "71-steam-input.rules",
+        )
+        self.assertEqual(
+            target_rule_name(
+                get_preset("game-devices-udev"),
+                "game-devices-udev/src/8bitdo-gdu.rules",
+            ),
+            "71-8bitdo-gdu.rules",
+        )
+        self.assertEqual(
+            target_rule_name(
+                get_preset("joystick-blacklist"),
+                "repo/after_kernel_4_9/51-these-are-not-joysticks.rules",
+            ),
+            "65-these-are-not-joysticks.rules",
+        )
+
+    def test_discover_archive_finds_every_rule(self) -> None:
+        preset = get_preset("steam-devices")
+        data = _archive_bytes(
+            {
+                "steam-devices-master/60-steam-input.rules": _STEAM_RULE,
+                "steam-devices-master/60-steam-vr.rules": _STEAM_RULE,
+                "steam-devices-master/README.md": "docs\n",
+            }
+        )
+        discovery = discover_archive(data, preset)
+        self.assertEqual(
+            set(discovery.files),
+            {"71-steam-input.rules", "71-steam-vr.rules"},
+        )
+        self.assertEqual(discovery.skipped, ())
+        for content in discovery.files.values():
+            self.assertIn("udev-rule-generator", content)
+            self.assertIn(_STEAM_RULE.strip(), content)
+
+    def test_discover_tar_gz_finds_every_rule(self) -> None:
+        preset = get_preset("steam-devices")
+        data = _tar_gz_bytes(
+            {
+                "steam-devices-1.0.0.61/60-steam-input.rules": _STEAM_RULE,
+                "steam-devices-1.0.0.61/README.md": "docs\n",
+            }
+        )
+        discovery = discover_archive(data, preset)
+        self.assertEqual(
+            set(discovery.files), {"71-steam-input.rules"}
+        )
+        self.assertIn(
+            _STEAM_RULE.strip(),
+            discovery.files["71-steam-input.rules"],
+        )
+
+    def test_discover_archive_skips_executable_rules(self) -> None:
+        payload = 'KERNEL=="input*", RUN+="/bin/sh -c whoami"\n'
+        preset = get_preset("joystick-blacklist")
+        data = _archive_bytes(
+            {
+                "repo/51-these-are-not-joysticks-rm.rules": payload,
+                "repo/after_kernel_4_9/51-these-are-not-joysticks.rules": (
+                    _STEAM_RULE
+                ),
+            }
+        )
+        discovery = discover_archive(data, preset)
+        self.assertEqual(
+            set(discovery.files), {"65-these-are-not-joysticks.rules"}
+        )
+        self.assertTrue(
+            any("-rm" in source for source, _reason in discovery.skipped)
+        )
+
+    def test_discover_archive_prefers_the_deepest_duplicate(self) -> None:
+        preset = get_preset("joystick-blacklist")
+        data = _archive_bytes(
+            {
+                "repo/51-these-are-not-joysticks.rules": (
+                    "# shallow\n" + _STEAM_RULE
+                ),
+                "repo/after_kernel_4_9/51-these-are-not-joysticks.rules": (
+                    "# deep\n" + _STEAM_RULE
+                ),
+            }
+        )
+        discovery = discover_archive(data, preset)
+        content = discovery.files["65-these-are-not-joysticks.rules"]
+        self.assertIn("# deep", content)
+        self.assertNotIn("# shallow", content)
+        self.assertTrue(discovery.skipped)
+
+    def test_discover_archive_requires_rules(self) -> None:
+        preset = get_preset("steam-devices")
+        with self.assertRaises(ValueError):
+            discover_archive(_archive_bytes({"README.md": "docs\n"}), preset)
+        with self.assertRaises(ValueError):
+            discover_archive(b"not a zip", preset)
+
+    def test_preset_files_use_the_given_zip(self) -> None:
+        data = _archive_bytes(
+            {
+                "steam-devices-master/60-steam-input.rules": _STEAM_RULE,
+                "steam-devices-master/60-steam-vr.rules": _STEAM_RULE,
+            }
+        )
+        files = preset_files(STEAM, archives={STEAM[0].id: data})
+        self.assertEqual(
+            set(files), {"71-steam-input.rules", "71-steam-vr.rules"}
+        )
+        for content in files.values():
+            self.assertIn("udev-rule-generator", content)
+            self.assertIn(_STEAM_RULE.strip(), content)
+
+    def test_preset_filenames_use_the_given_zip(self) -> None:
+        data = _archive_bytes(
+            {"repo/src/8bitdo-gdu.rules": _STEAM_RULE}
+        )
+        names = preset_filenames(
+            GAME_DEVICES, archives={GAME_DEVICES[0].id: data}
+        )
+        self.assertEqual(names, {"71-8bitdo-gdu.rules"})
         for filename in names:
             validate_rule_filename(filename)
 
-    def test_fetch_preset_text(self) -> None:
-        with mock.patch(
-            "udev_rule_generator.presets.urllib.request.urlopen",
-            side_effect=_fake_urlopen(),
-        ):
-            text = fetch_preset_text(STEAM[0])
-        self.assertEqual(text, _STEAM_RULE)
-
-    def test_offline_is_reported(self) -> None:
-        error = urllib.error.URLError(socket.gaierror(-3, "Temporary failure"))
-        with mock.patch(
-            "udev_rule_generator.presets.urllib.request.urlopen",
-            side_effect=error,
-        ):
-            with self.assertRaises(PresetOfflineError):
-                fetch_preset_text(STEAM[0])
-
-    def test_http_error_is_reported(self) -> None:
-        error = urllib.error.HTTPError(
-            STEAM[0].url, 404, "Not Found", None, None
-        )
-        with mock.patch(
-            "udev_rule_generator.presets.urllib.request.urlopen",
-            side_effect=error,
-        ):
-            with self.assertRaises(PresetDownloadError) as context:
-                fetch_preset_text(STEAM[0])
-        self.assertIn("404", str(context.exception))
-
-    def test_redirect_to_another_host_is_rejected(self) -> None:
-        with mock.patch(
-            "udev_rule_generator.presets.urllib.request.urlopen",
-            side_effect=_fake_urlopen(url="https://evil.example/rule"),
-        ):
-            with self.assertRaises(PresetDownloadError):
-                fetch_preset_text(STEAM[0])
-
-    def test_oversized_file_is_rejected(self) -> None:
-        with mock.patch(
-            "udev_rule_generator.presets.urllib.request.urlopen",
-            side_effect=_fake_urlopen(b"#" * (MAX_DOWNLOAD_BYTES + 1)),
-        ):
-            with self.assertRaises(PresetDownloadError):
-                fetch_preset_text(STEAM[0])
-
-    def test_executable_rule_is_rejected(self) -> None:
-        payload = 'KERNEL=="input*", RUN+="/bin/sh -c whoami"\n'
-        with mock.patch(
-            "udev_rule_generator.presets.urllib.request.urlopen",
-            side_effect=_fake_urlopen(payload.encode()),
-        ):
-            with self.assertRaises(PresetDownloadError):
-                fetch_preset_text(STEAM[0])
-
-    def test_preset_from_other_scheme_is_rejected(self) -> None:
-        preset = Preset(
-            id="evil",
-            title="Evil",
-            description="",
-            source="evil.rules",
-            install_name="71-evil.rules",
-            url="http://raw.githubusercontent.com/evil/evil.rules",
-        )
-        with self.assertRaises(PresetDownloadError):
-            fetch_preset_text(preset)
-
-    def test_fetch_preset_group_builds_every_file(self) -> None:
-        with mock.patch(
-            "udev_rule_generator.presets.urllib.request.urlopen",
-            side_effect=_fake_urlopen(),
-        ):
-            files = fetch_preset_group(STEAM)
-        self.assertEqual(len(files), len(STEAM))
-        for preset in STEAM:
-            content = files[preset.install_name]
-            self.assertIn("udev-rule-generator", content)
-            self.assertFalse(preset_is_current(None, content))
-            self.assertEqual(preset_body(content).strip(), _STEAM_RULE.strip())
+    def test_missing_bundled_zip_is_reported(self) -> None:
+        preset = get_preset("steam-devices")
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch(
+                "udev_rule_generator.presets._preset_dir",
+                return_value=Path(directory),
+            ):
+                with self.assertRaises(OSError) as context:
+                    read_bundled_zip(preset)
+        self.assertIn(preset.zip_name, str(context.exception))
 
     def test_presets_use_expected_trigger(self) -> None:
         self.assertEqual(presets_trigger(STEAM), "change")
@@ -466,7 +546,7 @@ class PresetTests(unittest.TestCase):
     def test_select_presets(self) -> None:
         self.assertEqual(
             {p.id for p in select_presets("steam")},
-            {"steam-input", "steam-vr"},
+            {"steam-devices"},
         )
         self.assertEqual(
             {p.id for p in select_presets("game-devices-udev")},

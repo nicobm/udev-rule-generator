@@ -1,24 +1,27 @@
-"""Paquetes opcionales de reglas udev descargadas desde sus proyectos.
+"""Paquetes opcionales de reglas udev incluidas como archivos ZIP.
 
 Las reglas provienen de ``steam-devices`` de Valve y de
 ``game-devices-udev`` de Fabian Bornschein (fabiscafe), ambos bajo licencia
 MIT, y de ``udev-joystick-blacklist`` de Denilson Figueiredo de Sá, de
 dominio público.
 
-La aplicación no incluye copias: cada paquete se descarga por HTTPS desde su
-origen cuando el usuario activa su interruptor o lo actualiza, se valida y
-recién entonces se instala con permisos de administrador.
+La aplicación no usa la red.  El manifiesto Flatpak descarga el ZIP de cada
+proyecto durante la compilación, lo fija con una suma SHA-256 y lo incluye en
+el paquete.  Al activar un paquete, la aplicación abre el ZIP, descubre cada
+archivo ``.rules`` y lo copia a ``/etc/udev/rules.d``; al desactivarlo, borra
+esos archivos.  El mismo botón permite elegir otro ZIP descargado del
+repositorio y descubrir sus reglas de la misma manera.
 """
 
 from __future__ import annotations
 
+import io
 import re
-import socket
-import urllib.error
-import urllib.parse
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+import tarfile
+import zipfile
 from dataclasses import dataclass
+from importlib import resources
+from pathlib import Path
 from typing import Iterable
 
 from . import (
@@ -28,22 +31,27 @@ from . import (
     __version__,
 )
 from .i18n import tr
+from .rules import validate_rule_filename
 
-STEAM_RAW = "https://raw.githubusercontent.com/ValveSoftware/steam-devices/master/"
-GAME_DEVICES_RAW = (
-    "https://codeberg.org/fabiscafe/game-devices-udev/raw/branch/main/src/"
+# ZIPs de versiones estables: una etiqueta de release o, si el proyecto no
+# publica etiquetas, un commit fijo.  El manifiesto los fija con SHA-256.
+STEAM_ZIP = (
+    "https://github.com/ValveSoftware/steam-devices/"
+    "archive/refs/tags/v1.0.0.61.zip"
 )
-JOYSTICK_BLACKLIST_RAW = (
-    "https://raw.githubusercontent.com/denilsonsa/udev-joystick-blacklist/"
-    "master/after_kernel_4_9/"
+GAME_DEVICES_ZIP = (
+    "https://codeberg.org/fabiscafe/game-devices-udev/archive/1.1.zip"
+)
+JOYSTICK_BLACKLIST_ZIP = (
+    "https://github.com/denilsonsa/udev-joystick-blacklist/"
+    "archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip"
 )
 
-# Solo se descargan archivos de estos hosts, siempre por HTTPS.
-ALLOWED_HOSTS = frozenset({"raw.githubusercontent.com", "codeberg.org"})
-MAX_DOWNLOAD_BYTES = 1_000_000
-DOWNLOAD_TIMEOUT = 20
-DOWNLOAD_WORKERS = 6
-USER_AGENT = f"udev-rule-generator/{__version__}"
+# Hosts que el manifiesto Flatpak puede usar para descargar los ZIP.
+ALLOWED_HOSTS = frozenset({"github.com", "codeberg.org", "codeload.github.com"})
+MAX_RULE_BYTES = 1_000_000
+MAX_ARCHIVE_BYTES = 50_000_000
+_PACKAGE = "udev_rule_generator"
 
 # Separa la cabecera que agrega la aplicación del texto original. No se
 # traduce para poder comparar instalaciones hechas en otro idioma.
@@ -70,14 +78,7 @@ _EXECUTABLE_RULE_KEY = re.compile(
     r"(?:^|,\s*)(?:RUN(?:\{[^}]*\})?|PROGRAM|IMPORT(?:\{[^}]*\})?)"
     r"\s*\+?="
 )
-
-
-class PresetDownloadError(Exception):
-    """No se pudo descargar o validar un paquete de reglas externas."""
-
-
-class PresetOfflineError(PresetDownloadError):
-    """No hay conexión a internet o el servidor no responde."""
+_PRIORITY_PREFIX = re.compile(r"^\d+-")
 
 
 def validate_rule_text(text: str, *, filename: str = "") -> str:
@@ -109,14 +110,16 @@ def validate_rule_text(text: str, *, filename: str = "") -> str:
 
 @dataclass(frozen=True)
 class Preset:
-    """Una regla preconfigurada descargable."""
+    """Un paquete de reglas externas incluido como archivo."""
 
     id: str
     title: str
     description: str
-    source: str
-    install_name: str
+    zip_name: str
+    prefix: str
     url: str
+    archive_prefix: str = ""
+    archive_markers: tuple[str, ...] = ()
     category: str = "steam"
     trigger: str = "change"
     license: str = "MIT"
@@ -125,75 +128,40 @@ class Preset:
 
 STEAM: tuple[Preset, ...] = (
     Preset(
-        id="steam-input",
-        title="Steam Input (Valve)",
+        id="steam-devices",
+        title="steam-devices",
         description=tr(
             "Permisos de Valve para Steam Controller, DualShock/DualSense, "
             "mandos de Nintendo y otros dispositivos compatibles con Steam."
         ),
-        source="60-steam-input.rules",
-        install_name="71-steam-input.rules",
-        url=f"{STEAM_RAW}60-steam-input.rules",
+        zip_name="steam-devices.zip",
+        prefix="71-",
+        url=STEAM_ZIP,
+        archive_prefix="steam-devices",
+        archive_markers=("steam-input.rules", "steam-vr.rules"),
     ),
+)
+
+GAME_DEVICES: tuple[Preset, ...] = (
     Preset(
-        id="steam-vr",
-        title="SteamVR (Valve)",
+        id="game-devices-udev",
+        title="game-devices-udev",
         description=tr(
-            "Permisos de Valve para visores y controladores de SteamVR: "
-            "Vive, Valve Index, Bigscreen Beyond y otros."
+            "Reglas de la comunidad para mandos que el kernel o la regla "
+            "generada por la aplicación no cubren."
         ),
-        source="60-steam-vr.rules",
-        install_name="71-steam-vr.rules",
-        url=f"{STEAM_RAW}60-steam-vr.rules",
-    ),
-)
-
-_GAME_DEVICE_RULES = (
-    "8bitdo-gdu.rules",
-    "alpha_imaging_technology_co-gdu.rules",
-    "astro_gaming-gdu.rules",
-    "betop-gdu.rules",
-    "bigscreen-gdu.rules",
-    "cypress_semiconductor_corp-gdu.rules",
-    "google-gdu.rules",
-    "hori-gdu.rules",
-    "htc-gdu.rules",
-    "logitech-gdu.rules",
-    "mad_catz-gdu.rules",
-    "microsoft-gdu.rules",
-    "nacon-gdu.rules",
-    "nintendo-gdu.rules",
-    "nvidia-gdu.rules",
-    "pdp-gdu.rules",
-    "personal_communication_systems_inc-gdu.rules",
-    "pid_codes-gdu.rules",
-    "powera-gdu.rules",
-    "raspberry_pi_ltd-gdu.rules",
-    "razer-gdu.rules",
-    "saitek-gdu.rules",
-    "sony-gdu.rules",
-    "thrustmaster-gdu.rules",
-    "uinput-dev-early-creation.rules",
-    "valve-gdu.rules",
-    "vkb_sim-gdu.rules",
-    "zeroplus_technology_corporation-gdu.rules",
-)
-
-GAME_DEVICES: tuple[Preset, ...] = tuple(
-    Preset(
-        id=source.removesuffix("-gdu.rules").removesuffix(".rules"),
-        title=source.removesuffix("-gdu.rules").removesuffix(".rules")
-        .replace("_", " ")
-        .title(),
-        description="",
-        source=source,
-        install_name=f"71-{source}",
-        url=f"{GAME_DEVICES_RAW}{source}",
+        zip_name="game-devices-udev.zip",
+        prefix="71-",
+        url=GAME_DEVICES_ZIP,
+        archive_prefix="game-devices-udev",
+        archive_markers=(
+            "-gdu.rules",
+            "uinput-dev-early-creation.rules",
+        ),
         category="game-devices",
         trigger="add",
         upstream=GAME_DEVICES_URL,
-    )
-    for source in _GAME_DEVICE_RULES
+    ),
 )
 
 JOYSTICK_BLACKLIST: tuple[Preset, ...] = (
@@ -204,9 +172,11 @@ JOYSTICK_BLACKLIST: tuple[Preset, ...] = (
             "Evita que teclados, ratones, tabletas y controladores de LED "
             "que el kernel expone como joysticks aparezcan como mandos."
         ),
-        source="51-these-are-not-joysticks.rules",
-        install_name="65-these-are-not-joysticks.rules",
-        url=f"{JOYSTICK_BLACKLIST_RAW}51-these-are-not-joysticks.rules",
+        zip_name="udev-joystick-blacklist.zip",
+        prefix="65-",
+        url=JOYSTICK_BLACKLIST_ZIP,
+        archive_prefix="udev-joystick-blacklist",
+        archive_markers=("these-are-not-joysticks",),
         category="joystick-blacklist",
         trigger="change",
         license="Public domain",
@@ -215,6 +185,18 @@ JOYSTICK_BLACKLIST: tuple[Preset, ...] = (
 )
 
 PRESETS: tuple[Preset, ...] = STEAM + GAME_DEVICES + JOYSTICK_BLACKLIST
+
+
+@dataclass(frozen=True)
+class RuleDiscovery:
+    """Reglas descubiertas dentro de un archivo, listas para instalar."""
+
+    files: dict[str, str]
+    skipped: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(self.files)
 
 
 def get_preset(preset_id: str) -> Preset:
@@ -271,137 +253,126 @@ def select_presets(selection: str) -> list[Preset]:
     return result
 
 
-def preset_filenames(presets: Iterable[Preset]) -> set[str]:
-    """Devuelve los nombres finales sin descargar las reglas."""
-    return {preset.install_name for preset in presets}
-
-
-def _check_url(url: str, *, name: str) -> None:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
-        raise PresetDownloadError(
-            tr(
-                "El origen de {name} no es un servidor HTTPS permitido.",
-                name=name,
-            )
-        )
-
-
-def _offline(exc: BaseException) -> bool:
-    reason = getattr(exc, "reason", exc)
-    return isinstance(
-        reason,
-        (
-            socket.gaierror,
-            socket.timeout,
-            TimeoutError,
-            ConnectionError,
-        ),
+def _preset_dir():
+    return (
+        resources.files(_PACKAGE)
+        .joinpath("data")
+        .joinpath("presets")
     )
 
 
-def fetch_preset_text(preset: Preset) -> str:
-    """Descarga el texto original de una regla y lo valida."""
-    _check_url(preset.url, name=preset.source)
-    request = urllib.request.Request(
-        preset.url, headers={"User-Agent": USER_AGENT}
-    )
+def read_bundled_zip(preset: Preset) -> bytes:
+    """Devuelve el ZIP incluido en la aplicación."""
+    path = _preset_dir().joinpath(preset.zip_name)
     try:
-        with urllib.request.urlopen(
-            request, timeout=DOWNLOAD_TIMEOUT
-        ) as response:
-            final_url = urllib.parse.urlparse(response.geturl())
-            if (
-                final_url.scheme != "https"
-                or final_url.hostname not in ALLOWED_HOSTS
-            ):
-                raise PresetDownloadError(
-                    tr(
-                        "El servidor redirigió {name} a un origen no "
-                        "permitido.",
-                        name=preset.source,
-                    )
-                )
-            if response.status != 200:
-                raise PresetDownloadError(
-                    tr(
-                        "El servidor respondió {code} al descargar {name}.",
-                        code=response.status,
-                        name=preset.source,
-                    )
-                )
-            data = response.read(MAX_DOWNLOAD_BYTES + 1)
-    except urllib.error.HTTPError as exc:
-        raise PresetDownloadError(
-            tr(
-                "El servidor respondió {code} al descargar {name}.",
-                code=exc.code,
-                name=preset.source,
-            )
-        ) from exc
-    except urllib.error.URLError as exc:
-        if _offline(exc):
-            raise PresetOfflineError(
-                tr(
-                    "No hay conexión a internet para descargar {name}.",
-                    name=preset.source,
-                )
-            ) from exc
-        raise PresetDownloadError(
-            tr(
-                "No se pudo contactar el servidor para descargar {name}: "
-                "{error}",
-                name=preset.source,
-                error=exc.reason,
-            )
-        ) from exc
-    except (socket.timeout, TimeoutError) as exc:
-        raise PresetOfflineError(
-            tr(
-                "El servidor no respondió a tiempo al descargar {name}.",
-                name=preset.source,
-            )
-        ) from exc
+        return path.read_bytes()
     except OSError as exc:
-        if _offline(exc):
-            raise PresetOfflineError(
-                tr(
-                    "No hay conexión a internet para descargar {name}.",
-                    name=preset.source,
-                )
-            ) from exc
-        raise PresetDownloadError(
+        raise OSError(
             tr(
-                "No se pudo descargar {name}: {error}",
-                name=preset.source,
-                error=exc,
+                "No se pudo leer el archivo incluido {name}: {error}",
+                name=preset.zip_name,
+                error=exc.strerror or exc,
             )
         ) from exc
 
-    if len(data) > MAX_DOWNLOAD_BYTES:
-        raise PresetDownloadError(
-            tr(
-                "El archivo {name} supera el tamaño máximo permitido.",
-                name=preset.source,
-            )
-        )
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise PresetDownloadError(
-            tr(
-                "El archivo {name} no es texto UTF-8 válido.",
-                name=preset.source,
-            )
-        ) from exc
-    try:
-        return validate_rule_text(text, filename=preset.source)
-    except ValueError as exc:
-        raise PresetDownloadError(str(exc)) from exc
+
+_ARCHIVE_SUFFIXES = (".zip", ".tar.gz", ".tgz")
 
 
-def build_preset_content(preset: Preset, text: str) -> str:
-    """Añade la cabecera de procedencia al texto descargado."""
+def matches_zip_name(preset: Preset, filename: str) -> bool:
+    """Rechaza archivos de otro paquete o con una extensión no soportada.
+
+    No se fija una versión: ``game-devices-udev-1.2.zip``, ``1.2.zip`` o
+    ``v1.2.tar.gz`` son válidos y el contenido del archivo decide si
+    realmente pertenecen a este paquete.
+    """
+    name = Path(filename).name.casefold()
+    if not name.endswith(_ARCHIVE_SUFFIXES):
+        return False
+    for other in PRESETS:
+        if not other.archive_prefix:
+            continue
+        if name.startswith(other.archive_prefix.casefold()):
+            return other is preset
+    return True
+
+
+def _archive_entry_names(data: bytes) -> list[str]:
+    buffer = io.BytesIO(data)
+    if zipfile.is_zipfile(buffer):
+        buffer.seek(0)
+        try:
+            with zipfile.ZipFile(buffer) as archive:
+                return [
+                    info.filename
+                    for info in archive.infolist()
+                    if not info.is_dir()
+                ]
+        except (zipfile.BadZipFile, OSError):
+            return []
+    try:
+        with tarfile.open(fileobj=buffer, mode="r:*") as archive:
+            return [
+                member.name
+                for member in archive.getmembers()
+                if member.isfile()
+            ]
+    except (tarfile.TarError, OSError):
+        return []
+
+
+def archive_matches_preset(data: bytes, preset: Preset) -> bool:
+    """Indica si el contenido del archivo corresponde al paquete.
+
+    Se acepta cualquier versión: se reconoce por la carpeta raíz del
+    proyecto (``steam-devices-…``, ``game-devices-udev-…``,
+    ``udev-joystick-blacklist-…``) o por los nombres característicos de sus
+    reglas.  Así un ``1.2.zip`` nuevo sigue funcionando.
+    """
+    if len(data) > MAX_ARCHIVE_BYTES or not preset.archive_prefix:
+        return False
+    names = _archive_entry_names(data)
+    if not names:
+        return False
+    prefix = preset.archive_prefix.casefold()
+    roots = {
+        name.split("/", 1)[0].casefold()
+        for name in names
+        if "/" in name
+    }
+    if any(root.startswith(prefix) for root in roots):
+        return True
+    rules = [
+        Path(name).name.casefold()
+        for name in names
+        if name.casefold().endswith(".rules")
+    ]
+    markers = {marker.casefold() for marker in preset.archive_markers}
+    return any(
+        marker in rule
+        for marker in markers
+        for rule in rules
+    )
+
+
+def target_rule_name(preset: Preset, source: str) -> str:
+    """Nombre final de una regla descubierta dentro del archivo."""
+    basename = Path(source).name
+    basename = _PRIORITY_PREFIX.sub("", basename)
+    if not basename.endswith(".rules"):
+        basename = f"{basename}.rules"
+    name = f"{preset.prefix}{basename}"
+    validate_rule_filename(name)
+    return name
+
+
+def build_preset_content(
+    preset: Preset,
+    text: str,
+    *,
+    source_name: str | None = None,
+) -> str:
+    """Añade la cabecera de procedencia al texto de una regla."""
     header = [
         tr("# Instalado por udev-rule-generator {version}", version=__version__),
         tr("# Preconfigurada: {title}", title=preset.title),
@@ -410,58 +381,194 @@ def build_preset_content(preset: Preset, text: str) -> str:
             source=preset.upstream,
             license=preset.license,
         ),
-        tr("# Archivo original: {source}", source=preset.source),
+        tr(
+            "# Archivo original: {source}",
+            source=source_name or preset.title,
+        ),
         BODY_MARKER,
         "",
     ]
     return "\n".join(header) + text.lstrip("\n")
 
 
-def preset_body(content: str) -> str:
-    """Devuelve las reglas sin la cabecera que agrega la aplicación."""
-    marker = f"{BODY_MARKER}\n"
-    if marker in content:
-        return content.split(marker, 1)[1]
-    lines = content.splitlines(keepends=True)
-    first = lines[0] if lines else ""
-    # Instalaciones anteriores a 1.18: cabecera de cuatro líneas sin marca.
-    if (
-        first.startswith("# Instalado por udev-rule-generator")
-        or first.startswith("# Installed by udev-rule-generator")
-    ):
-        return "".join(lines[4:])
-    return content
+def _is_rule_name(filename: str) -> bool:
+    parts = filename.split("/")
+    return filename.endswith(".rules") and "__MACOSX" not in parts
 
 
-def preset_is_current(installed: str | None, desired: str) -> bool:
-    """Indica si lo instalado ya coincide con lo descargado."""
-    if installed is None:
-        return False
-    return preset_body(installed).strip() == preset_body(desired).strip()
+def _discover_candidates(
+    data: bytes,
+    preset: Preset,
+) -> tuple[dict[str, list[tuple[int, str, str]]], list[tuple[str, str]]]:
+    buffer = io.BytesIO(data)
+    candidates: dict[str, list[tuple[int, str, str]]] = {}
+    skipped: list[tuple[str, str]] = []
+    entries = 0
 
+    def skip(filename: str, reason: str) -> None:
+        nonlocal entries
+        entries += 1
+        skipped.append((filename, reason))
 
-def fetch_preset_group(presets: Iterable[Preset]) -> dict[str, str]:
-    """Descarga un paquete completo y lo devuelve listo para instalar.
-
-    Los archivos se piden en paralelo; si alguno falla se descarta el
-    paquete completo para no instalar reglas a medias.
-    """
-    items = list(presets)
-    texts: dict[str, str] = {}
-    workers = max(1, min(DOWNLOAD_WORKERS, len(items)))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {
-            preset.install_name: pool.submit(fetch_preset_text, preset)
-            for preset in items
-        }
-        for name, future in futures.items():
-            texts[name] = future.result()
-    return {
-        preset.install_name: build_preset_content(
-            preset, texts[preset.install_name]
+    def consider(filename: str, size: int, raw: bytes) -> None:
+        nonlocal entries
+        entries += 1
+        if size > MAX_RULE_BYTES:
+            skipped.append(
+                (filename, tr("supera el tamaño máximo permitido"))
+            )
+            return
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            skipped.append((filename, str(exc)))
+            return
+        try:
+            validate_rule_text(text, filename=filename)
+        except ValueError as exc:
+            skipped.append((filename, str(exc)))
+            return
+        try:
+            install_name = target_rule_name(preset, filename)
+        except ValueError as exc:
+            skipped.append((filename, str(exc)))
+            return
+        depth = len([part for part in filename.split("/") if part])
+        candidates.setdefault(install_name, []).append(
+            (depth, filename, text)
         )
-        for preset in items
-    }
+
+    if zipfile.is_zipfile(buffer):
+        buffer.seek(0)
+        try:
+            archive = zipfile.ZipFile(buffer)
+        except zipfile.BadZipFile as exc:
+            raise ValueError(
+                tr(
+                    "El archivo {name} no es un ZIP ni un TAR.GZ válido.",
+                    name=preset.title,
+                )
+            ) from exc
+        with archive:
+            for info in archive.infolist():
+                if info.is_dir() or not _is_rule_name(info.filename):
+                    continue
+                if info.file_size > MAX_RULE_BYTES:
+                    consider(info.filename, info.file_size, b"")
+                    continue
+                try:
+                    raw = archive.read(info)
+                except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
+                    skip(info.filename, str(exc))
+                    continue
+                consider(info.filename, len(raw), raw)
+    else:
+        buffer.seek(0)
+        try:
+            tar_archive = tarfile.open(fileobj=buffer, mode="r:*")
+        except tarfile.TarError as exc:
+            raise ValueError(
+                tr(
+                    "El archivo {name} no es un ZIP ni un TAR.GZ válido.",
+                    name=preset.title,
+                )
+            ) from exc
+        with tar_archive:
+            for member in tar_archive.getmembers():
+                if not member.isfile() or not _is_rule_name(member.name):
+                    continue
+                if member.size > MAX_RULE_BYTES:
+                    consider(member.name, member.size, b"")
+                    continue
+                try:
+                    handle = tar_archive.extractfile(member)
+                    raw = handle.read() if handle is not None else b""
+                except (tarfile.TarError, KeyError, OSError) as exc:
+                    skip(member.name, str(exc))
+                    continue
+                consider(member.name, len(raw), raw)
+
+    if entries == 0:
+        raise ValueError(
+            tr(
+                "El archivo no contiene ningún archivo .rules utilizable."
+            )
+        )
+    return candidates, skipped
+
+
+def discover_archive(data: bytes, preset: Preset) -> RuleDiscovery:
+    """Descubre cada ``.rules`` del ZIP o TAR.GZ y prepara su instalación.
+
+    Las reglas que contienen directivas ejecutables se omiten.  Si un mismo
+    nombre final aparece en varias carpetas, se usa la copia más específica
+    (la de mayor profundidad), que es la variante recomendada por el
+    proyecto; las demás se informan como omitidas.
+    """
+    if len(data) > MAX_ARCHIVE_BYTES:
+        raise ValueError(
+            tr(
+                "El archivo de {name} es demasiado grande.",
+                name=preset.title,
+            )
+        )
+    candidates, skipped = _discover_candidates(data, preset)
+    files: dict[str, str] = {}
+    for install_name, items in candidates.items():
+        items.sort(key=lambda item: (-item[0], item[1]))
+        _depth, source, text = items[0]
+        files[install_name] = build_preset_content(
+            preset, text, source_name=source
+        )
+        for _other_depth, other_source, _other_text in items[1:]:
+            skipped.append(
+                (
+                    other_source,
+                    tr(
+                        "otra copia de {name} dentro del archivo",
+                        name=install_name,
+                    ),
+                )
+            )
+    if not files:
+        raise ValueError(
+            tr("El archivo no contiene reglas utilizables.")
+        )
+    return RuleDiscovery(files=files, skipped=tuple(skipped))
+
+
+def preset_filenames(
+    presets: Iterable[Preset],
+    *,
+    archives: dict[str, bytes] | None = None,
+) -> set[str]:
+    """Devuelve los nombres finales descubiertos en cada archivo."""
+    names: set[str] = set()
+    for preset in presets:
+        data = (archives or {}).get(preset.id)
+        if data is None:
+            data = read_bundled_zip(preset)
+        names.update(discover_archive(data, preset).names)
+    return names
+
+
+def preset_files(
+    presets: Iterable[Preset],
+    *,
+    archives: dict[str, bytes] | None = None,
+) -> dict[str, str]:
+    """Prepara un paquete completo a partir de cada archivo.
+
+    Si un archivo no se puede leer, se descarta el paquete completo para no
+    instalar reglas a medias.
+    """
+    files: dict[str, str] = {}
+    for preset in presets:
+        data = (archives or {}).get(preset.id)
+        if data is None:
+            data = read_bundled_zip(preset)
+        files.update(discover_archive(data, preset).files)
+    return files
 
 
 def presets_trigger(presets: Iterable[Preset]) -> str:
