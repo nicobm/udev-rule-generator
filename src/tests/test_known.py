@@ -134,8 +134,8 @@ class KnownDevicesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "devices.json"
             store = KnownDevices(path)
-            first = _device("First Pad")
-            second = _device("Second Pad")
+            first = _device("First Pad", serial="first-serial")
+            second = _device("Second Pad", serial="second-serial")
             first_record = store.record_rule(
                 first,
                 build_rule(first, RuleAction.ALLOW),
@@ -378,6 +378,29 @@ class KnownDevicesTests(unittest.TestCase):
             self.assertEqual(store.alias_for(twin_id), "")
             self.assertEqual(store.icon_for(identity), "joystick")
             self.assertEqual(store.color_for(identity), "cyan")
+
+    def test_adopt_connected_identity_removes_duplicate_row(self) -> None:
+        device = _device()
+        identity = device_identity(device)
+        spec = build_rule(device, RuleAction.ALLOW)
+        installed = _parse_header(spec.filename, spec.content)
+        self.assertIsNotNone(installed)
+        twin = KnownDevice.from_installed(installed)
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = KnownDevices(Path(directory) / "devices.json")
+            store.merge_snapshot({"devices": {twin.id: twin.to_dict()}})
+            store.set_alias(identity, "velocity green")
+            store.set_color(identity, "green")
+            self.assertEqual(len(store), 1)
+
+            self.assertTrue(store.adopt_connected_identity(device))
+            self.assertEqual(len(store), 1)
+            record = store.devices()[0]
+            self.assertEqual(record.id, identity)
+            self.assertEqual(store.alias_for(identity), "velocity green")
+            self.assertEqual(store.color_for(identity), "green")
+            self.assertFalse(store.adopt_connected_identity(device))
 
     def test_different_serials_are_not_merged(self) -> None:
         first = _device(serial="aaa")

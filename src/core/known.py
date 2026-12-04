@@ -90,14 +90,22 @@ def _hardware_match(
     if not same_hardware:
         return None
     if serial:
+        # El mismo número de serie identifica el mando aunque el nombre venga
+        # de /proc en un registro y de ATTRS{name} en el otro.
         for key, record in same_hardware:
-            if (
-                record.serial.strip().casefold() == serial
-                and record.name.strip().casefold() == name
-            ):
+            if record.serial.strip().casefold() == serial:
                 return key
         if not all(not record.serial for _key, record in same_hardware):
             return None
+    # Sin serial (o con todos los candidatos sin serial): si solo hay un
+    # registro con serie, el otro es su gemelo generado desde una regla.
+    with_serial = [
+        (key, record)
+        for key, record in same_hardware
+        if record.serial.strip()
+    ]
+    if len(with_serial) == 1:
+        return with_serial[0][0]
     for key, record in same_hardware:
         if record.name.strip().casefold() == name:
             return key
@@ -627,6 +635,52 @@ class KnownDevices:
             ):
                 self.save()
         return imported_devices, imported_aliases
+
+    def adopt_connected_identity(self, device: Joystick) -> bool:
+        """Reasigna un registro guardado a la identidad del mando conectado.
+
+        Un backup puede traer el registro con serial vacío (viene de una regla
+        instalada) mientras el alias y el color están claveados con el serial
+        real del hardware.  Sin esto, ``reload`` considera el mando conectado
+        un dispositivo nuevo y muestra una segunda tarjeta.
+        """
+        identity = device_identity(device)
+        probe = KnownDevice(
+            id=identity,
+            name=device.primary_input_name or device.display_name,
+            vendor=device.vendor,
+            model=device.model,
+            vendor_id=device.vendor_id,
+            product_id=device.product_id,
+            bus=device.bus,
+            serial=device.serial,
+            input_names=device.input_names,
+            action="allow",
+            filename="",
+            content="",
+            sha256="",
+            active=False,
+            updated_at=_now(),
+        )
+        with self._lock:
+            match = _hardware_match(self._devices, probe)
+            if match is None or match == identity:
+                return False
+            record = replace(
+                self._devices.pop(match), id=identity, updated_at=_now()
+            )
+            self._devices[identity] = record
+            for mapping in (self._aliases, self._icons, self._colors):
+                for old_key in (match, identity):
+                    value = mapping.pop(old_key, None)
+                    if value and identity not in mapping:
+                        mapping[identity] = value
+            self._order = [
+                identity if item == match else item for item in self._order
+            ]
+            self._order = list(dict.fromkeys(self._order))
+            self.save()
+            return True
 
     def record_rule(self, device: Joystick, spec: RuleSpec) -> KnownDevice:
         with self._lock:

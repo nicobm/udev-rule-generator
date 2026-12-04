@@ -789,6 +789,11 @@ class DeviceManager(Gtk.Box):
         self._controls.clear()
         self._device_switches.clear()
 
+        for device in self._connected:
+            try:
+                self.store.adopt_connected_identity(device)
+            except OSError:
+                pass
         known = self.store.devices()
         known_by_id = {record.id: record for record in known}
         changed_paths = False
