@@ -10,6 +10,64 @@ The app **never installs rules automatically**. It only writes to
 `/etc/udev/rules.d` after you choose a rule and authenticate through the GNOME
 polkit dialog. No password is stored.
 
+## Usage
+
+From a checkout of this repository, build and install the Flatpak:
+
+```bash
+python3 build.py
+```
+
+Launch the graphical application:
+
+```bash
+flatpak run io.github.nicobm.UdevRuleGenerator
+```
+
+The same application provides a terminal interface:
+
+```bash
+flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator
+```
+
+Once the Flatpak is installed, `python3 build.py` is only needed to rebuild it.
+See [Flatpak](#flatpak) for build requirements and details.
+
+## Index
+
+- [Usage](#usage)
+- [Demo](#demo)
+- [What it solves](#what-it-solves)
+- [Features](#features)
+- [Requirements](#requirements)
+  - [Flatpak build requirements](#flatpak-build-requirements)
+- [Quick start (CLI)](#quick-start-cli)
+  - [Non-interactive commands](#non-interactive-commands)
+- [GUI](#gui)
+  - [Rules test](#rules-test)
+  - [Saved devices](#saved-devices)
+  - [Language](#language)
+- [Flatpak](#flatpak)
+  - [Software rendering](#software-rendering)
+  - [`bwrap: Can't find source path .../doc/by-app/...`](#bwrap-cant-find-source-path-docby-app)
+- [Generated rules](#generated-rules)
+  - [Enable](#enable)
+- [External rule packages](#external-rule-packages)
+- [Steam devices](#steam-devices)
+- [game-devices-udev](#game-devices-udev)
+- [udev-joystick-blacklist](#udev-joystick-blacklist)
+  - [How the external files are sourced](#how-the-external-files-are-sourced)
+- [Authentication](#authentication)
+- [Files created](#files-created)
+- [Troubleshooting](#troubleshooting)
+  - [No joystick appears](#no-joystick-appears)
+  - [The password dialog does not appear](#the-password-dialog-does-not-appear)
+  - [The rule does not apply](#the-rule-does-not-apply)
+  - [Undo a rule](#undo-a-rule)
+- [Development](#development)
+- [License](#license)
+- [Built with](#built-with)
+
 ## Demo
 
 [![udev-rule-generator demo](docs/demo.gif)](docs/demo.webm)
@@ -108,7 +166,7 @@ hidden from the main list.
   notifications, and centered Pika Backup-style cards.
 - Closes the main window with `Esc`.
 - Automatic language detection for English (US/UK) and Spanish.
-- Flatpak manifest for GNOME 51 and a `build-flatpak.py` toolbox wrapper.
+- Flatpak manifest for GNOME 51 and a `build.py` toolbox wrapper.
 - No external Python dependencies for the core.
 
 ## Requirements
@@ -285,6 +343,12 @@ connected controllers that do not have a saved rule yet.
   It does not install or activate any rule and does not request administrator
   authentication. Imported devices start disabled and can be enabled later
   from the normal switches.
+- Every exported archive records its generation date, the application version
+  that created it, and the metadata features it carries in `manifest.json`.
+  **Import rejects an archive that cannot restore all of that metadata** (for
+  example a backup from a version older than 1.7, which has no icons or colors)
+  instead of populating the list with default values. Export a fresh backup
+  from the current version to migrate.
 - **Delete all data** removes saved devices, aliases, hidden-device state, and
   generated rules after a confirmation prompt. It rebinds ignored devices
   first, and it does not remove steam-devices, game-devices-udev, or
@@ -392,7 +456,7 @@ io.github.nicobm.UdevRuleGenerator.json
 Build and install it with:
 
 ```bash
-python build-flatpak.py
+python3 build.py
 ```
 
 Then run the GUI:
@@ -411,9 +475,6 @@ Or use the CLI:
 flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator
 flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --list
 ```
-
-If your system does not provide the `python` command, use
-`python3 build-flatpak.py`.
 
 The script:
 
@@ -434,16 +495,14 @@ The manifest is intentionally minimal:
 "finish-args": [
     "--socket=wayland",
     "--device=input",
-    "--device=dri",
     "--talk-name=org.freedesktop.Flatpak",
     "--unshare=network"
 ]
 ```
 
 - Wayland only; there is no X11 fallback.
-- Input and GPU access; no sound or extra devices.
-- `--device=dri` enables GPU acceleration. Without it, Mesa/Zink may print
-  EGL warnings and GTK falls back to software rendering.
+- Input devices only: the sandbox does not expose `/dev/dri`, so the interface
+  always renders in software. No sound or extra devices.
 - Network access is **completely disabled** for the whole application. The
   Flatpak runs without a network namespace (`--unshare=network`), so neither
   the GUI wrapper nor the CLI wrapper can open a socket, resolve a hostname,
@@ -456,36 +515,26 @@ source. Those ZIPs are then stored inside the installed application. At
 runtime the app opens the ZIP, discovers every `.rules` file it contains, and
 only copies or deletes those files. There is no external-rule updater in the
 application.
-- `org.freedesktop.Flatpak` is required to run `udevadm` and `pkexec` on the
-  host through `flatpak-spawn --host`. Without it, the UI could open but the app
-  could not detect devices or install rules. It is a broad host-integration
-  permission, as with any utility of this kind.
+- `org.freedesktop.Flatpak` is required to run `udevadm`, `pkexec`, and the
+  `/sys`/`/proc` reads on the host through `flatpak-spawn --host`. Without it,
+  the UI could open but the app could not detect devices, check `uinput`, or
+  install rules. It is **not** the file-chooser permission: importing and
+  exporting backups uses GTK's file dialog and the document portal, which need
+  no extra manifest permission.
 
-### Virtual machines and software rendering
+### Software rendering
 
-GTK4 prefers Vulkan and OpenGL. Virtual GPUs without usable 3D support (for
-example `qxl` under GNOME Boxes/SPICE, `cirrus` or a VM without `/dev/dri`)
-can make Mesa print warnings such as `ZINK: failed to choose pdev` or
-`egl: failed to create dri2 screen`, and the window may take a long time to
-appear or never appear at all.
+The sandbox does not expose `/dev/dri`, so hardware acceleration is never
+available and the GTK4 interface always renders in software. On virtual GPUs
+(such as `qxl` in GNOME Boxes) the application pins the Vulkan loader to Mesa's
+lavapipe ICD (`VK_ICD_FILENAMES`) and sets `GSK_RENDERER=vulkan`; lavapipe is
+Vulkan by software, so it does not depend on the host's GPU drivers. With a
+real GPU, or when lavapipe is not installed, it forces `GSK_RENDERER=cairo`.
 
-In a virtual machine the application pins the Vulkan loader to Mesa's
-lavapipe ICD (`VK_ICD_FILENAMES`) and sets `GSK_RENDERER=vulkan` before
-creating the window. Lavapipe is Vulkan by software, so it works in GNOME
-Boxes/SPICE and other VMs without depending on the host's virtual GPU drivers.
-If lavapipe is not installed, the application falls back to Cairo. Machines
-with a real GPU keep the default renderer.
-
-On virtual GPUs that expose a render node but cannot create an OpenGL context
-(for example virtio-gpu without virgl), the application also probes OpenGL
-after opening the display. If that probe fails, it tries Vulkan/lavapipe and
-only then Cairo. On a real GPU a failed OpenGL probe does not force anything:
-GTK can still use Vulkan. This matters with Mesa 26.3, which stopped exposing
-OpenGL ES 1.x EGL configurations; GTK 4.22 requests them implicitly, so its
-OpenGL renderer fails even on fully accelerated hardware.
-
-The detection only acts when `GSK_RENDERER` is not already set, so it can be
-overridden:
+It also probes OpenGL after opening the display; if no context can be created
+it keeps the software renderer instead of leaving GTK stuck with a broken GPU
+backend. The detection only acts when `GSK_RENDERER` is not already set, so it
+can be overridden:
 
 ```bash
 GSK_RENDERER=cairo flatpak run io.github.nicobm.UdevRuleGenerator
@@ -493,7 +542,7 @@ GSK_RENDERER=gl flatpak run io.github.nicobm.UdevRuleGenerator
 ```
 
 If your system does not have the GNOME 51 runtime yet, change
-`runtime-version` in the manifest and `RUNTIME_VERSION` in `build-flatpak.py`
+`runtime-version` in the manifest and `RUNTIME_VERSION` in `build.py`
 to the GNOME version you have installed.
 
 ### `bwrap: Can't find source path .../doc/by-app/...`
@@ -670,7 +719,7 @@ flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --p
 The external rules are **Flatpak manifest ZIP sources**. When the package is
 built, `flatpak-builder` downloads one ZIP per upstream project over HTTPS,
 verifies the pinned SHA-256, and keeps it inside the application
-(`/app/lib/udev-rule-generator/udev_rule_generator/data/presets`). The copy is
+(`/app/lib/udev-rule-generator/core/data/presets`). The copy is
 retained by the application and is never fetched again.
 
 The pinned sources are stable versions, not moving branches:
@@ -708,7 +757,7 @@ udev-joystick-blacklist archive selects the recommended `after_kernel_4_9`
 variant.
 
 Updating the pinned ZIPs is a maintainer task. Run
-`python3 tools/pin_manifest_sources.py` to download the current upstream ZIPs,
+`python3 src/tools/pin_manifest_sources.py` to download the current upstream ZIPs,
 validate the rules they contain, and rewrite their URLs and checksums in the
 manifest. Only hosts used by the three upstream projects are accepted:
 [GitHub](https://github.com/ValveSoftware/steam-devices/),
@@ -732,7 +781,7 @@ The app never asks for a password directly. When it needs to write to
 pkexec /path/to/privileged-helper /etc/udev/rules.d change install <staged-rule> <name> ...
 ```
 
-The helper lives in `udev_rule_generator/data/privileged-helper` and only
+The helper lives in `src/core/data/privileged-helper` and only
 receives actions and values that the app already validated (rule filenames,
 hexadecimal VID/PID, driver names and USB interfaces). It installs or removes
 rules, applies HID/USB changes, runs `restorecon` when available and reloads
@@ -827,8 +876,8 @@ sudo udevadm trigger
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v
-python3 -m compileall -q udev_rule_generator gui
+PYTHONPATH=src python3 -m unittest discover -s src/tests -v
+python3 -m compileall -q src/core src/gui
 ```
 
 Development-only icon catalog:
@@ -844,28 +893,37 @@ available for future device icon choices.
 Project layout:
 
 ```text
-udev_rule_generator/
-  cli.py          # terminal UI and arguments
-  devices.py      # detection and grouping via udevadm/procfs
-  rules.py        # rule generation and validation
-  presets.py      # archive discovery for steam-devices, game-devices, blacklist
-  external.py     # retained user archives and their installed rule names
-  privileged.py   # pkexec, installation, and udev reload
-  installed.py    # reading managed rules
-  known.py        # saved devices and their latest rule
-  backup.py       # .tar.gz export/import of devices and generated rules
-  userconfig.py   # config paths and stable device identity
-  host.py         # host commands or flatpak-spawn --host
-  monitor.py      # udevadm monitor for GUI auto-detection
-  i18n.py         # Spanish/English detection and translations
-gui/
-  application.py
-  window.py
-  device_manager.py  # main saved-device list and switches
-  hidden_dialog.py   # restore hidden saved devices
-  installed_dialog.py
-  data/           # .desktop, metainfo, and icon
-tests/
+build.py        # builds and installs the Flatpak
+src/
+  core/          # application logic (formerly udev_rule_generator/)
+    cli.py          # terminal UI and arguments
+    devices.py      # detection and grouping via udevadm/procfs
+    rules.py        # rule generation and validation
+    presets.py      # archive discovery for steam-devices, game-devices, blacklist
+    external.py     # retained user archives and their installed rule names
+    privileged.py   # pkexec, installation, and udev reload
+    installed.py    # reading managed rules
+    known.py        # saved devices and their latest rule
+    backup.py       # .tar.gz export/import of devices and generated rules
+    userconfig.py   # config paths and stable device identity
+    host.py         # host commands or flatpak-spawn --host
+    monitor.py      # udevadm monitor for GUI auto-detection
+    uinput.py       # kernel uinput detection
+    i18n.py         # Spanish/English detection and translations
+    data/privileged-helper
+    udev-rule-generator.py      # Flatpak CLI launcher installed in /app/bin
+    udev-rule-generator-gui.py  # Flatpak GUI launcher installed in /app/bin
+  gui/
+    application.py
+    window.py
+    device_manager.py  # main saved-device list and switches
+    hidden_dialog.py   # restore hidden saved devices
+    installed_dialog.py
+    data/           # .desktop, metainfo, and icons
+  tools/
+    pin_manifest_sources.py
+  tests/
+docs/           # demo recording
 ```
 
 The core tests use `udevadm` and `/proc` fixtures and do not require hardware

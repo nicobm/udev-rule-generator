@@ -8,7 +8,6 @@ dist/
 .flatpak-builder/
 build-dir/
 repo/
-flatpak/wheels/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

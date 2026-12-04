@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Moves the whole application under `src/`: `core` (formerly
+  `udev_rule_generator`), `gui`, `tools`, and `tests`. `docs` stays at the
+  repository root. Renames `build-flatpak.py` to `build.py` and removes the
+  duplicate repository-root launchers; the two Flatpak launchers now live in
+  `src/core/` next to the package they start. The manifest, packaging metadata,
+  development tools, tests, and documentation use the new layout.
+- Removes `--device=dri` from the Flatpak manifest. The sandbox no longer
+  exposes a render node, so the GTK interface always uses software rendering
+  (lavapipe, or Cairo as a fallback). `org.freedesktop.Flatpak` stays because
+  `flatpak-spawn --host` is required for device detection, `uinput` checks, and
+  pkexec operations.
+- Detects an in-kernel `uinput` by checking `/dev/uinput` and
+  `/dev/input/uinput` in addition to `/sys/module` and `/proc/modules`. This
+  fixes the red **steam-devices** warning on systems built with
+  `CONFIG_INPUT_UINPUT=y`, where the module never appears in the module lists,
+  and keeps working through `flatpak-spawn --host`.
+- Bumps the backup format to version 2. Every archive now records its creation
+  date, application version, and supported metadata features. Import rejects
+  archives that cannot restore aliases, icons, colors, and custom order instead
+  of silently falling back to defaults.
 - Runs privileged operations through a static helper instead of building
   `sh -c` scripts at runtime. The helper only receives validated actions
   (install/remove rules, HID bind/unbind, USB rebind) and is executed once

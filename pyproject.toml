@@ -29,14 +29,15 @@ Homepage = "https://github.com/nicobm/udev-rule-generator"
 Issues = "https://github.com/nicobm/udev-rule-generator/issues"
 
 [project.scripts]
-udev-rule-generator = "udev_rule_generator.cli:main"
+udev-rule-generator = "core.cli:main"
 udev-rule-generator-gui = "gui.main:main"
 
 [tool.setuptools]
-packages = ["udev_rule_generator", "gui"]
+package-dir = { "" = "src" }
+packages = ["core", "gui"]
 
 [tool.setuptools.package-data]
-udev_rule_generator = ["data/privileged-helper", "data/presets/*.zip"]
+core = ["data/privileged-helper", "data/presets/*.zip"]
 gui = [
     "data/*.desktop",
     "data/*.metainfo.xml",
