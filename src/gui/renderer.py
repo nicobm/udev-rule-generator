@@ -127,13 +127,9 @@ def _force_vulkan(icd_dirs=_LAVAPIPE_DIRS) -> bool:
 
 
 def _force_cairo() -> None:
+    # El Flatpak no expone /dev/dri, así que Cairo es el renderizador por
+    # defecto cuando no hay lavapipe.  No hace falta avisarlo en cada arranque.
     os.environ["GSK_RENDERER"] = "cairo"
-    _log(
-        tr(
-            "No se detectó aceleración 3D utilizable; "
-            "usando el renderizador por software (Cairo)."
-        )
-    )
 
 
 def select_software_renderer(

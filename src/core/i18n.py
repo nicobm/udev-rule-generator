@@ -1005,11 +1005,6 @@ _EN.update(
             "  sudo dnf install python3-gobject gtk4 libadwaita\n\n"
             "Details: {error}"
         ),
-        "No se detectó aceleración 3D utilizable; "
-        "usando el renderizador por software (Cairo).": (
-            "No usable 3D acceleration was detected; "
-            "using the software (Cairo) renderer."
-        ),
         "Usando Vulkan por software (lavapipe) para la interfaz.": (
             "Using software Vulkan (lavapipe) for the interface."
         ),

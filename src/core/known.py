@@ -63,6 +63,64 @@ def _first(content: str, pattern: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+def _hardware_match(
+    records: dict[str, "KnownDevice"],
+    candidate: "KnownDevice",
+) -> str | None:
+    """Busca el registro existente que corresponde al mismo hardware.
+
+    Las reglas nuevas no escriben ``# Serial:``, así que un mismo mando puede
+    llegar con serial y sin serial.  Se compara por VID/PID + serial cuando
+    ambos están presentes; si falta el serial se usa el nombre, y solo se
+    acepta el único registro con ese VID:PID.  Nunca se fusionan dos mandos
+    distintos que tengan seriales diferentes.
+    """
+    vendor = candidate.vendor_id.strip().lower()
+    product = candidate.product_id.strip().lower()
+    if not vendor or not product:
+        return None
+    serial = candidate.serial.strip().casefold()
+    name = candidate.name.strip().casefold()
+    same_hardware = [
+        (key, record)
+        for key, record in records.items()
+        if record.vendor_id.strip().lower() == vendor
+        and record.product_id.strip().lower() == product
+    ]
+    if not same_hardware:
+        return None
+    if serial:
+        for key, record in same_hardware:
+            if (
+                record.serial.strip().casefold() == serial
+                and record.name.strip().casefold() == name
+            ):
+                return key
+        if not all(not record.serial for _key, record in same_hardware):
+            return None
+    for key, record in same_hardware:
+        if record.name.strip().casefold() == name:
+            return key
+    if len(same_hardware) == 1:
+        return same_hardware[0][0]
+    return None
+
+
+def _prefer_richer(
+    current: "KnownDevice", incoming: "KnownDevice"
+) -> "KnownDevice":
+    """Elige el registro con más metadata para conservar al fusionar."""
+    def score(record: "KnownDevice") -> tuple[bool, bool, bool, bool]:
+        return (
+            bool(record.serial),
+            bool(record.content),
+            bool(record.usb_path),
+            bool(record.input_names),
+        )
+
+    return incoming if score(incoming) > score(current) else current
+
+
 @dataclass(frozen=True)
 class KnownDevice:
     """Metadata y última regla de un dispositivo configurado."""
@@ -484,6 +542,10 @@ class KnownDevices:
 
         imported_devices = 0
         imported_aliases = 0
+        # Un backup puede contener dos registros del mismo mando (uno con
+        # serial y otro sin él).  Se conserva el más completo y se reasignan
+        # alias/icono/color/orden a la identidad superviviente.
+        id_map: dict[str, str] = {}
         with self._lock:
             for key, value in devices.items():
                 if not isinstance(value, dict):
@@ -498,26 +560,58 @@ class KnownDevices:
                 identity = record.id or str(key)
                 if not identity:
                     continue
+                match = _hardware_match(self._devices, record)
+                if match is not None:
+                    current = self._devices[match]
+                    winner = _prefer_richer(current, record)
+                    survivor = winner.id or match or identity
+                    if survivor != match:
+                        self._devices.pop(match, None)
+                        for mapping in (self._aliases, self._icons, self._colors):
+                            value = mapping.pop(match, None)
+                            if value and survivor not in mapping:
+                                mapping[survivor] = value
+                        self._order = [
+                            survivor if item == match else item
+                            for item in self._order
+                        ]
+                        self._order = list(dict.fromkeys(self._order))
+                    self._devices[survivor] = replace(
+                        winner,
+                        id=survivor,
+                        active=(
+                            active
+                            if active is not None
+                            else winner.active or current.active
+                        ),
+                    )
+                    id_map[identity] = survivor
+                    id_map[match] = survivor
+                    continue
                 self._devices[identity] = record
                 imported_devices += 1
             for key, value in aliases.items():
                 if not isinstance(value, str) or not value.strip():
                     continue
-                self._aliases[str(key)] = value.strip()
+                target = id_map.get(str(key), str(key))
+                self._aliases[target] = value.strip()
                 imported_aliases += 1
             for key, value in icons.items():
                 if isinstance(value, str) and value.strip():
-                    self._icons[str(key)] = value.strip()
+                    target = id_map.get(str(key), str(key))
+                    self._icons[target] = value.strip()
             for key, value in colors.items():
                 if isinstance(value, str) and value.strip():
-                    self._colors[str(key)] = value.strip()
+                    target = id_map.get(str(key), str(key))
+                    self._colors[target] = value.strip()
             raw_order = raw.get("order", [])
             if isinstance(raw_order, list):
                 imported_order = [
-                    str(item)
+                    id_map.get(str(item), str(item))
                     for item in raw_order
                     if isinstance(item, str) and item
                 ]
+                imported_order = list(dict.fromkeys(imported_order))
                 if imported_order:
                     imported_set = set(imported_order)
                     self._order = imported_order + [
@@ -538,7 +632,12 @@ class KnownDevices:
         with self._lock:
             record = KnownDevice.from_joystick(device, spec)
             for key, existing in list(self._devices.items()):
-                if existing.filename == record.filename and key != record.id:
+                if key == record.id:
+                    continue
+                if (
+                    existing.filename == record.filename
+                    or _hardware_match({key: existing}, record) == key
+                ):
                     del self._devices[key]
             self._devices[record.id] = record
             self.save()
@@ -733,6 +832,35 @@ class KnownDevices:
                 if _is_legacy_ignore(rule.content):
                     continue
                 record = KnownDevice.from_installed(rule)
+                match = _hardware_match(self._devices, record)
+                if match is not None:
+                    # El mismo mando ya existe con otra identidad (por ejemplo
+                    # un backup con serial y una regla nueva sin él): se
+                    # actualiza en su sitio para no perder alias/icono/color.
+                    current = self._devices[match]
+                    self._devices[match] = replace(
+                        current,
+                        filename=record.filename,
+                        content=record.content or current.content,
+                        sha256=record.sha256 or current.sha256,
+                        vendor_id=record.vendor_id or current.vendor_id,
+                        product_id=record.product_id or current.product_id,
+                        serial=record.serial or current.serial,
+                        active=True,
+                        updated_at=_now(),
+                    )
+                    known_filenames.add(filename)
+                    # Otras reglas instaladas del mismo hardware son la misma
+                    # tarjeta con otro nombre de archivo: reclamarlas evita
+                    # que el próximo reconcile vuelva a crear un gemelo.
+                    for other_name, other_rule in by_filename.items():
+                        if other_name in known_filenames:
+                            continue
+                        other = KnownDevice.from_installed(other_rule)
+                        if _hardware_match(self._devices, other) == match:
+                            known_filenames.add(other_name)
+                    changed = True
+                    continue
                 identity = record.id
                 if identity in self._devices:
                     identity = f"{identity}|{filename}"

@@ -308,6 +308,88 @@ class KnownDevicesTests(unittest.TestCase):
         self.assertEqual(record.action, "allow")
         self.assertFalse(record.active)
 
+    def test_reconcile_does_not_duplicate_imported_device(self) -> None:
+        device = _device()
+        identity = device_identity(device)
+        spec = build_rule(device, RuleAction.ALLOW)
+        legacy_filename = "10-gamepad-045e-0b12-test-pad.rules"
+        imported = replace(
+            KnownDevice.from_joystick(device, spec),
+            filename=legacy_filename,
+        )
+        installed = _parse_header(spec.filename, spec.content)
+        self.assertIsNotNone(installed)
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = KnownDevices(Path(directory) / "devices.json")
+            store.merge_snapshot(
+                {
+                    "devices": {identity: imported.to_dict()},
+                    "aliases": {identity: "xbox velocity green"},
+                    "icons": {identity: "xbox"},
+                    "colors": {identity: "green"},
+                    "order": [identity],
+                },
+                active=False,
+            )
+            store.reconcile([installed])
+
+            self.assertEqual(len(store), 1)
+            record = store.devices()[0]
+            self.assertEqual(record.id, identity)
+            self.assertEqual(record.filename, spec.filename)
+            self.assertTrue(record.active)
+            self.assertEqual(store.alias_for(identity), "xbox velocity green")
+            self.assertEqual(store.icon_for(identity), "xbox")
+            self.assertEqual(store.color_for(identity), "green")
+
+    def test_merge_snapshot_collapses_serial_twin_and_remaps_metadata(self) -> None:
+        device = _device()
+        identity = device_identity(device)
+        spec = build_rule(device, RuleAction.ALLOW)
+        installed = _parse_header(spec.filename, spec.content)
+        self.assertIsNotNone(installed)
+        twin = KnownDevice.from_installed(installed)
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = KnownDevices(Path(directory) / "devices.json")
+            store.reconcile([installed])
+            self.assertEqual(len(store), 1)
+            twin_id = store.devices()[0].id
+            self.assertNotEqual(twin_id, identity)
+
+            rich = KnownDevice.from_joystick(device, spec)
+            store.merge_snapshot(
+                {
+                    "devices": {identity: rich.to_dict()},
+                    "aliases": {identity: "alias rico"},
+                    "icons": {identity: "joystick"},
+                    "colors": {identity: "cyan"},
+                    "order": [identity],
+                },
+                active=False,
+            )
+
+            self.assertEqual(len(store), 1)
+            record = store.devices()[0]
+            self.assertEqual(record.id, identity)
+            self.assertFalse(record.active)
+            self.assertEqual(store.alias_for(identity), "alias rico")
+            self.assertEqual(store.alias_for(twin_id), "")
+            self.assertEqual(store.icon_for(identity), "joystick")
+            self.assertEqual(store.color_for(identity), "cyan")
+
+    def test_different_serials_are_not_merged(self) -> None:
+        first = _device(serial="aaa")
+        second = _device(name="Other Pad", serial="bbb")
+        spec = build_rule(first, RuleAction.ALLOW)
+        other_spec = build_rule(second, RuleAction.ALLOW)
+        with tempfile.TemporaryDirectory() as directory:
+            store = KnownDevices(Path(directory) / "devices.json")
+            store.record_rule(first, spec)
+            store.record_rule(second, other_spec)
+            self.assertEqual(len(store), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
