@@ -1470,14 +1470,16 @@ fn notify_device(ui: &Rc<Ui>, device: &Joystick, connected: bool) {
     notification.set_icon(&gio::ThemedIcon::new("input-gaming-symbolic"));
     notification.set_priority(gio::NotificationPriority::Normal);
     notification.set_default_action("app.show");
-    // Un ID estable por dispositivo hace que la notificación nueva reemplace
-    // a la anterior (conectado/desconectado), en vez de apilarse detrás.
+    // Un ID estable por dispositivo, y se retira la notificación anterior
+    // antes de mandar la nueva. Así GNOME cierra el banner viejo y muestra el
+    // nuevo en el acto en vez de esperar a que expire.
     let notification_id = format!(
         "joystick-{:x}",
         device.key.bytes().fold(0u64, |hash, byte| {
             hash.wrapping_mul(31).wrapping_add(byte as u64)
         })
     );
+    ui.app.withdraw_notification(&notification_id);
     ui.app
         .send_notification(Some(&notification_id), &notification);
 }
