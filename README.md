@@ -71,15 +71,11 @@ See [Flatpak](#flatpak) for build requirements and details.
 
 ## Demo
 
-[![udev-rule-generator demo](docs/demo.gif)](docs/demo.webm)
+![udev-rule-generator demo](docs/demo.gif)
 
 **Demo recorded with udev-rule-generator v1.11.10.** It shows the GTK4
 application detecting controllers, editing aliases, changing icons and colors,
 and reordering device cards with drag and drop.
-
-GitHub does not play repository `.webm` files inline, so the preview above is
-an animated GIF. The full recording is available in
-[`docs/demo.webm`](docs/demo.webm).
 
 Three optional rule packages are bundled with the application as stable
 release ZIPs from their upstream projects and can be enabled when you need
@@ -778,17 +774,18 @@ is public domain. The full license texts and notices are in
 ## Authentication
 
 The app never asks for a password directly. When it needs to write to
-`/etc/udev/rules.d`, it runs a small, static helper with `pkexec`:
+`/etc/udev/rules.d`, it copies its own Rust CLI binary to a private temporary
+directory and runs it with `pkexec` in helper mode:
 
 ```bash
-pkexec /path/to/privileged-helper /etc/udev/rules.d change install <staged-rule> <name> ...
+pkexec /tmp/.../privileged-helper --helper /etc/udev/rules.d change install <staged-rule> <name> ...
 ```
 
-The helper lives in `data/privileged-helper` and only
-receives actions and values that the app already validated (rule filenames,
-hexadecimal VID/PID, driver names and USB interfaces). It installs or removes
-rules, applies HID/USB changes, runs `restorecon` when available and reloads
-udev. No shell code is built at run time.
+That mode only receives actions and values that the app already validated
+(rule filenames, hexadecimal VID/PID, driver names and USB interfaces). It
+installs or removes rules, applies HID/USB changes, runs `restorecon` when
+available and reloads udev. There is no shell helper and no shell code is
+built: the same Rust binary does the privileged work.
 
 `pkexec` asks polkit, and GNOME shows its administrator authentication dialog.
 The app does not run `sudo`, never receives the password, and does not store it
@@ -921,7 +918,7 @@ Project layout:
 Cargo.toml      # Cargo workspace
 build.py        # builds the Rust binaries and installs the Flatpak
 io.github.nicobm.UdevRuleGenerator.yml  # Flatpak manifest
-data/           # privileged-helper and GUI data (icons, .desktop, metainfo)
+data/           # GUI data (icons, .desktop, metainfo)
 src/
   core/         # udev-rule-generator-core: detection, rules, presets, backup…
   cli/          # udev-rule-generator: terminal interface

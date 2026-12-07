@@ -23,12 +23,11 @@ reciben argumentos fijos o valores que antes se validan con expresiones
 regulares y listas blancas (`VID`/`PID` hexadecimales, nombres de driver,
 interfaces USB y nombres de archivo de regla).
 
-La operación privilegiada que requiere varios pasos se concentra en
-`data/privileged-helper`, un script POSIX estático. La
-aplicación no construye shell en tiempo de ejecución: le pasa acciones ya
-validadas (`install`, `remove`, `hid-bind`, `hid-unbind`, `usb-rebind`) y el
-script las ejecuta con variables entrecomilladas. El script se prepara en un
-directorio temporal privado y se elimina al terminar.
+La operación privilegiada que requiere varios pasos se concentra en el propio
+binario `udev-rule-generator`, que con `--helper` aplica acciones ya validadas
+(`install`, `remove`, `hid-bind`, `hid-unbind`, `usb-rebind`). La aplicación no
+construye shell en tiempo de ejecución: copia ese binario Rust a un directorio
+temporal privado, los ejecuta con `pkexec` y borra el directorio al terminar.
 
 ## Reportes de seguridad
 

@@ -127,7 +127,7 @@ pub trait HostApi: Send + Sync {
     fn run(
         &self,
         argv: &[String],
-        input: Option<&str>,
+        input: Option<&[u8]>,
         timeout: f64,
         check: bool,
         env: Option<&HashMap<String, String>>,
@@ -137,7 +137,12 @@ pub trait HostApi: Send + Sync {
     fn list_dir(&self, path: &Path) -> Vec<String>;
     fn which(&self, program: &str) -> Option<String>;
     fn make_executable(&self, path: &Path) -> Result<(), HostError>;
-    fn stage_files(&self, files: &crate::FileMap) -> Result<PathBuf, HostError>;
+    fn stage_files(
+        &self,
+        files: &crate::FileMap,
+        helper_name: &str,
+        helper: &[u8],
+    ) -> Result<PathBuf, HostError>;
     fn cleanup_stage(&self, directory: &Path);
 }
 
@@ -185,7 +190,7 @@ impl HostApi for SystemHost {
     fn run(
         &self,
         argv: &[String],
-        input: Option<&str>,
+        input: Option<&[u8]>,
         timeout: f64,
         check: bool,
         env: Option<&HashMap<String, String>>,
@@ -220,9 +225,9 @@ impl HostApi for SystemHost {
             }
         };
 
-        if let Some(text) = input {
+        if let Some(data) = input {
             if let Some(mut stdin) = child.stdin.take() {
-                let data = text.as_bytes().to_vec();
+                let data = data.to_vec();
                 std::thread::spawn(move || {
                     let _ = stdin.write_all(&data);
                 });
@@ -431,14 +436,22 @@ impl HostApi for SystemHost {
             .map_err(|error| HostError::new(python_os_error(&error, Some(path))))
     }
 
-    fn stage_files(&self, files: &crate::FileMap) -> Result<PathBuf, HostError> {
-        if files.is_empty() {
+    fn stage_files(
+        &self,
+        files: &crate::FileMap,
+        helper_name: &str,
+        helper: &[u8],
+    ) -> Result<PathBuf, HostError> {
+        if files.is_empty() && helper.is_empty() {
             return Err(HostError::new(tr!("No hay archivos para preparar.")));
         }
         for name in files.keys() {
             if let Err(message) = safe_filename(name) {
                 return Err(HostError::new(message));
             }
+        }
+        if let Err(message) = safe_filename(helper_name) {
+            return Err(HostError::new(message));
         }
         if self.in_flatpak {
             let result = self.run(
@@ -460,12 +473,23 @@ impl HostApi for SystemHost {
                         "tee".to_string(),
                         directory.join(name).to_string_lossy().into_owned(),
                     ],
-                    Some(content),
+                    Some(content.as_bytes()),
                     30.0,
                     true,
                     None,
                 )?;
             }
+            self.run(
+                &[
+                    "tee".to_string(),
+                    directory.join(helper_name).to_string_lossy().into_owned(),
+                ],
+                Some(helper),
+                120.0,
+                true,
+                None,
+            )?;
+            self.make_executable(&directory.join(helper_name))?;
             return Ok(directory);
         }
         let directory = unique_temp_dir("udev-rule-generator.")?;
@@ -476,6 +500,11 @@ impl HostApi for SystemHost {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o644))
                 .map_err(|error| HostError::new(python_os_error(&error, Some(&path))))?;
         }
+        let helper_path = directory.join(helper_name);
+        fs::write(&helper_path, helper)
+            .map_err(|error| HostError::new(python_os_error(&error, Some(&helper_path))))?;
+        fs::set_permissions(&helper_path, fs::Permissions::from_mode(0o755))
+            .map_err(|error| HostError::new(python_os_error(&error, Some(&helper_path))))?;
         Ok(directory)
     }
 
@@ -629,7 +658,7 @@ impl Host {
     pub fn run(
         &self,
         argv: &[String],
-        input: Option<&str>,
+        input: Option<&[u8]>,
         timeout: f64,
         check: bool,
     ) -> Result<CommandResult, HostError> {
@@ -639,7 +668,7 @@ impl Host {
     pub fn run_env(
         &self,
         argv: &[String],
-        input: Option<&str>,
+        input: Option<&[u8]>,
         timeout: f64,
         check: bool,
         env: &HashMap<String, String>,
@@ -676,8 +705,13 @@ impl Host {
         self.backend.make_executable(path)
     }
 
-    pub fn stage_files(&self, files: &crate::FileMap) -> Result<PathBuf, HostError> {
-        self.backend.stage_files(files)
+    pub fn stage_files(
+        &self,
+        files: &crate::FileMap,
+        helper_name: &str,
+        helper: &[u8],
+    ) -> Result<PathBuf, HostError> {
+        self.backend.stage_files(files, helper_name, helper)
     }
 
     pub fn cleanup_stage(&self, directory: &Path) {

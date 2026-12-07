@@ -104,8 +104,8 @@ Decision: se eliminó `python/` (core, gui y pyproject). Quedan:
   las herramientas (`gen_i18n.py`, `pin_manifest_sources.py`).
 - `agent_tools/tests/` con la suite Python original como referencia (no
   ejecutable sin el código retirado).
-- `data/` con lo que la app necesita en ejecución: `privileged-helper`,
-  iconos, `.desktop` y metainfo.
+- `data/` con lo que la app necesita en ejecución: iconos, `.desktop` y
+  metainfo.
 
 El manifiesto pasó a YAML (`io.github.nicobm.UdevRuleGenerator.yml`).
 

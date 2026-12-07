@@ -1716,6 +1716,34 @@ pub fn main(argv: Option<Vec<String>>) -> i32 {
     }
 }
 
+fn launch_gui() -> Result<i32, String> {
+    if let Some(launcher) = crate::gui_launcher() {
+        return launcher();
+    }
+    let executable = std::env::current_exe().map_err(
+        |error| tr!("error: no se pudo cargar la GUI: {error}", "error" => error.to_string()),
+    )?;
+    let directory = executable
+        .parent()
+        .map(|parent| parent.to_path_buf())
+        .unwrap_or_default();
+    let candidate = directory.join("udev-rule-generator-gui");
+    let program = if candidate.is_file() {
+        candidate
+    } else {
+        std::path::PathBuf::from("udev-rule-generator-gui")
+    };
+    let status = std::process::Command::new(&program)
+        .status()
+        .map_err(|error| {
+            tr!(
+                "error: no se pudo cargar la GUI: {error}",
+                "error" => error.to_string()
+            )
+        })?;
+    Ok(status.code().unwrap_or(1))
+}
+
 fn run(args: &Args, host: &Host, colors: &Colors) -> Result<i32, String> {
     if args.gui {
         let conflicting = args.list
@@ -1738,13 +1766,7 @@ fn run(args: &Args, host: &Host, colors: &Colors) -> Result<i32, String> {
         if conflicting {
             return Err(tr!("--gui no se puede combinar con otras opciones."));
         }
-        return match crate::gui_launcher() {
-            Some(launcher) => launcher(),
-            None => Err(tr!(
-                "error: no se pudo cargar la GUI: {error}",
-                "error" => "lanzador no disponible"
-            )),
-        };
+        return launch_gui();
     }
 
     if args.export.is_some() && args.import_backup.is_some() {

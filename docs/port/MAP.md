@@ -19,13 +19,13 @@ Python se retiró; quedan `build.py` y `agent_tools/` (tests, goldens y tools).
 | backup (.tar.gz export/import) | `src/core/src/backup.rs` | hecho | tests Rust, diferencial export/import |
 | power (authorized / port disable) | `src/core/src/power.rs` | hecho | tests Rust |
 | monitor (udevadm monitor) | `src/core/src/monitor.rs` | hecho | tests Rust |
-| CLI (argumentos, menús, acciones) | `src/core/src/cli.rs` | hecho | goldens + 32 pruebas nativas |
+| CLI (argumentos, menús, acciones) | `src/core/src/cli.rs` | hecho | goldens + 36 pruebas nativas |
 | GUI (ventana, tarjetas, presets, diálogos) | `src/gui/src/*.rs` | hecho | arranque manual + `cargo test` |
 | empaquetado Flatpak | `build.py`, manifiesto YAML | adaptado | build de binarios + instalación de datos |
 
 ## Verificación
 
-- `cargo test --workspace` — 55 tests.
+- `cargo test --workspace` — 57 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings`.
 - `cargo fmt --all -- --check`.
 - `python3 -m pytest agent_tools -q` — pruebas nativas contra los goldens,

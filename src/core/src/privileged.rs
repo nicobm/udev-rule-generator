@@ -367,36 +367,266 @@ fn install_as_root(host: &Host, files: &FileMap, trigger: &str) -> Result<Instal
 }
 
 const HELPER_NAME: &str = "privileged-helper";
+const HELPER_BINARY_NAME: &str = "udev-rule-generator";
 
-/// Lee el script estático que se ejecuta con pkexec.
-pub fn helper_source() -> Result<String, String> {
-    let candidates: Vec<PathBuf> = {
-        let mut list = Vec::new();
-        if let Some(value) = std::env::var_os("UDEV_RULE_GENERATOR_DATA") {
-            list.push(PathBuf::from(value).join(HELPER_NAME));
+/// Devuelve los bytes del binario de la CLI, que también atiende `--helper`.
+pub fn helper_binary() -> Result<Vec<u8>, String> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(value) = std::env::var_os("UDEV_RULE_GENERATOR_HELPER") {
+        candidates.push(PathBuf::from(value));
+    }
+    candidates.push(Path::new("/app/bin").join(HELPER_BINARY_NAME));
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(directory) = exe.parent() {
+            candidates.push(directory.join(HELPER_BINARY_NAME));
+            candidates.push(
+                directory
+                    .join("../../target/release")
+                    .join(HELPER_BINARY_NAME),
+            );
+            candidates.push(
+                directory
+                    .join("../../target/debug")
+                    .join(HELPER_BINARY_NAME),
+            );
         }
-        list.push(Path::new("/app/lib/udev-rule-generator/core/data").join(HELPER_NAME));
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(directory) = exe.parent() {
-                list.push(directory.join("../../data").join(HELPER_NAME));
-                list.push(
-                    directory
-                        .join("../share/udev-rule-generator")
-                        .join(HELPER_NAME),
-                );
-            }
-        }
-        list.push(PathBuf::from("data").join(HELPER_NAME));
-        list
-    };
+    }
+    candidates.push(Path::new("target/release").join(HELPER_BINARY_NAME));
+    candidates.push(Path::new("target/debug").join(HELPER_BINARY_NAME));
     for path in candidates {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            return Ok(text);
+        if let Ok(bytes) = std::fs::read(&path) {
+            return Ok(bytes);
         }
     }
     Err(tr!(
-        "No se pudo leer el archivo incluido privileged-helper."
+        "No se pudo leer el binario que hace las operaciones privilegiadas."
     ))
+}
+
+/// Modo interno `--helper`: aplica los cambios ya validados como root.
+pub fn helper_main(args: &[String]) -> i32 {
+    match helper_apply(args, true) {
+        Ok(()) => 0,
+        Err((code, message)) => {
+            if !message.is_empty() {
+                eprintln!("{message}");
+            }
+            code
+        }
+    }
+}
+
+fn valid_helper_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains('/') && !name.starts_with('.')
+}
+
+fn valid_driver(driver: &str) -> bool {
+    !driver.is_empty()
+        && driver
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "-_".contains(character))
+}
+
+fn helper_apply(args: &[String], system: bool) -> Result<(), (i32, String)> {
+    if args.len() < 2 {
+        return Err((
+            2,
+            "uso: udev-rule-generator --helper <rules_dir> <change|add> <acción>...".to_string(),
+        ));
+    }
+    let rules_dir = PathBuf::from(&args[0]);
+    let trigger = args[1].clone();
+    let existed = rules_dir.is_dir();
+    std::fs::create_dir_all(&rules_dir).map_err(|error| {
+        (
+            1,
+            tr!(
+                "no se pudo crear {path}: {error}",
+                "path" => rules_dir.to_string_lossy().into_owned(),
+                "error" => error.to_string()
+            ),
+        )
+    })?;
+    if !existed {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&rules_dir, std::fs::Permissions::from_mode(0o755));
+    }
+
+    let mut index = 2usize;
+    let next = |index: &mut usize| -> Result<String, (i32, String)> {
+        let value = args
+            .get(*index)
+            .cloned()
+            .ok_or_else(|| (2, "faltan argumentos para la operación".to_string()))?;
+        *index += 1;
+        Ok(value)
+    };
+    while index < args.len() {
+        let action = args[index].clone();
+        index += 1;
+        match action.as_str() {
+            "remove" => {
+                let name = next(&mut index)?;
+                if !valid_helper_name(&name) {
+                    return Err((2, format!("nombre no válido: {name}")));
+                }
+                let target = rules_dir.join(&name);
+                match std::fs::remove_file(&target) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => {
+                        return Err((
+                            1,
+                            tr!(
+                                "no se pudo eliminar {path}: {error}",
+                                "path" => target.to_string_lossy().into_owned(),
+                                "error" => error.to_string()
+                            ),
+                        ));
+                    }
+                }
+            }
+            "install" => {
+                let source = next(&mut index)?;
+                let name = next(&mut index)?;
+                if !valid_helper_name(&name) {
+                    return Err((2, format!("nombre no válido: {name}")));
+                }
+                let target = rules_dir.join(&name);
+                std::fs::copy(&source, &target).map_err(|error| {
+                    (
+                        1,
+                        tr!(
+                            "no se pudo instalar {source}: {error}",
+                            "source" => source.clone(),
+                            "error" => error.to_string()
+                        ),
+                    )
+                })?;
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644));
+            }
+            "hid-bind" => {
+                let vendor = next(&mut index)?;
+                let product = next(&mut index)?;
+                let driver = next(&mut index)?;
+                if !valid_driver(&driver) {
+                    return Err((2, format!("driver no válido: {driver}")));
+                }
+                let drivers = Path::new("/sys/bus/hid/drivers");
+                if !drivers.join(&driver).is_dir() {
+                    continue;
+                }
+                for device in hid_devices(&vendor, &product) {
+                    if device.join("driver").exists() {
+                        continue;
+                    }
+                    let Some(name) = device.file_name() else {
+                        continue;
+                    };
+                    let _ = std::fs::write(
+                        drivers.join(&driver).join("bind"),
+                        format!("{}\n", name.to_string_lossy()),
+                    );
+                }
+            }
+            "hid-unbind" => {
+                let vendor = next(&mut index)?;
+                let product = next(&mut index)?;
+                for device in hid_devices(&vendor, &product) {
+                    let driver_link = device.join("driver");
+                    if !driver_link.exists() {
+                        continue;
+                    }
+                    let Ok(target) = std::fs::read_link(&driver_link) else {
+                        continue;
+                    };
+                    let Some(driver) = target.file_name() else {
+                        continue;
+                    };
+                    let Some(name) = device.file_name() else {
+                        continue;
+                    };
+                    let _ = std::fs::write(
+                        Path::new("/sys/bus/hid/drivers")
+                            .join(driver)
+                            .join("unbind"),
+                        format!("{}\n", name.to_string_lossy()),
+                    );
+                }
+            }
+            "usb-rebind" => {
+                let driver = next(&mut index)?;
+                let interface = next(&mut index)?;
+                if !valid_driver(&driver) || interface.contains('/') {
+                    return Err((2, format!("interfaz USB no válida: {interface}")));
+                }
+                let base = Path::new("/sys/bus/usb/drivers").join(&driver);
+                if base.join(&interface).exists() {
+                    let _ = std::fs::write(base.join("unbind"), format!("{interface}\n"));
+                    let _ = std::fs::write(base.join("bind"), format!("{interface}\n"));
+                }
+            }
+            other => {
+                return Err((2, format!("acción desconocida: {other}")));
+            }
+        }
+    }
+
+    if system {
+        run_ignored("restorecon", &["-F", &rules_dir.to_string_lossy()]);
+        run_ignored("udevadm", &["control", "--reload-rules"]);
+        if trigger == "add" {
+            run_ignored(
+                "udevadm",
+                &[
+                    "trigger",
+                    "--action=add",
+                    "--subsystem-match=usb",
+                    "--settle",
+                ],
+            );
+            run_ignored(
+                "udevadm",
+                &[
+                    "trigger",
+                    "--action=change",
+                    "--settle",
+                    "--subsystem-match=input",
+                    "--subsystem-match=hidraw",
+                ],
+            );
+        } else {
+            run_ignored("udevadm", &["trigger", "--action=change", "--settle"]);
+        }
+    }
+    Ok(())
+}
+
+fn hid_devices(vendor: &str, product: &str) -> Vec<PathBuf> {
+    let pattern = format!("{vendor}:{product}");
+    let Ok(entries) = std::fs::read_dir("/sys/bus/hid/devices") else {
+        return Vec::new();
+    };
+    let mut devices: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().contains(&pattern))
+                .unwrap_or(false)
+        })
+        .collect();
+    devices.sort();
+    devices
+}
+
+fn run_ignored(program: &str, args: &[&str]) {
+    let _ = std::process::Command::new(program)
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 fn helper_arguments(
@@ -469,15 +699,15 @@ fn run_privileged_helper(
         ));
     };
 
-    let mut stage_files = FileMap::new();
-    stage_files.insert(HELPER_NAME.to_string(), helper_source()?);
-    stage_files.extend(install_files.clone());
-    let stage = host.stage_files(&stage_files).map_err(|error| {
-        tr!(
-            "No se pudo preparar el archivo temporal: {error}",
-            "error" => error.message.clone()
-        )
-    })?;
+    let helper = helper_binary()?;
+    let stage = host
+        .stage_files(install_files, HELPER_NAME, &helper)
+        .map_err(|error| {
+            tr!(
+                "No se pudo preparar el archivo temporal: {error}",
+                "error" => error.message.clone()
+            )
+        })?;
     let result = (|| -> Result<InstallResult, String> {
         let helper = stage.join(HELPER_NAME);
         host.make_executable(&helper)
@@ -490,7 +720,11 @@ fn run_privileged_helper(
             hid_changes,
             usb_rebinds,
         )?;
-        let mut argv = vec![pkexec, helper.to_string_lossy().into_owned()];
+        let mut argv = vec![
+            pkexec,
+            helper.to_string_lossy().into_owned(),
+            "--helper".to_string(),
+        ];
         argv.extend(arguments);
         let result = host
             .run(&argv, None, 600.0, false)
@@ -810,6 +1044,64 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn helper_installs_and_removes_rules() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let rules = directory.path().join("rules");
+        let source = directory.path().join("source.rules");
+        std::fs::write(&source, "ACTION!=\"remove\"\n").expect("fuente");
+        let install = vec![
+            rules.to_string_lossy().into_owned(),
+            "change".to_string(),
+            "install".to_string(),
+            source.to_string_lossy().into_owned(),
+            "10-test.rules".to_string(),
+        ];
+        assert!(helper_apply(&install, false).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(rules.join("10-test.rules")).expect("regla"),
+            "ACTION!=\"remove\"\n"
+        );
+        let remove = vec![
+            rules.to_string_lossy().into_owned(),
+            "change".to_string(),
+            "remove".to_string(),
+            "10-test.rules".to_string(),
+        ];
+        assert!(helper_apply(&remove, false).is_ok());
+        assert!(!rules.join("10-test.rules").exists());
+    }
+
+    #[test]
+    fn helper_rejects_invalid_names() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let rules = directory.path().join("rules");
+        let args = vec![
+            rules.to_string_lossy().into_owned(),
+            "change".to_string(),
+            "remove".to_string(),
+            "../fuera.rules".to_string(),
+        ];
+        assert!(matches!(helper_apply(&args, false), Err((2, _))));
+    }
+
+    #[test]
+    fn helper_rejects_unknown_actions() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let rules = directory.path().join("rules");
+        let args = vec![
+            rules.to_string_lossy().into_owned(),
+            "change".to_string(),
+            "otra".to_string(),
+        ];
+        assert!(matches!(helper_apply(&args, false), Err((2, _))));
+    }
+
+    #[test]
+    fn helper_requires_arguments() {
+        assert!(matches!(helper_apply(&[], false), Err((2, _))));
     }
 
     #[test]

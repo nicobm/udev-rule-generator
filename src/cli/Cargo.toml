@@ -12,4 +12,3 @@ path = "src/main.rs"
 
 [dependencies]
 udev-rule-generator-core.workspace = true
-udev-rule-generator-gui = { path = "../gui" }

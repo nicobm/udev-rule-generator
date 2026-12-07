@@ -16,7 +16,6 @@ modules:
   - install -Dm755 build-bin/udev-rule-generator /app/bin/udev-rule-generator
   - install -Dm755 build-bin/udev-rule-generator-gui /app/bin/udev-rule-generator-gui
   - cp -a preset-data/. /app/lib/udev-rule-generator/core/data/presets/
-  - install -Dm644 data/privileged-helper /app/lib/udev-rule-generator/core/data/privileged-helper
   - cp -a data/gui/icons/. /app/share/udev-rule-generator/icons/
   - install -Dm644 data/gui/io.github.nicobm.UdevRuleGenerator.desktop /app/share/applications/io.github.nicobm.UdevRuleGenerator.desktop
   - install -Dm644 data/gui/io.github.nicobm.UdevRuleGenerator.metainfo.xml /app/share/metainfo/io.github.nicobm.UdevRuleGenerator.metainfo.xml

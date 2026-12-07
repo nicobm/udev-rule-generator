@@ -1161,7 +1161,6 @@ name = "udev-rule-generator"
 version = "1.19.0"
 dependencies = [
  "udev-rule-generator-core",
- "udev-rule-generator-gui",
 ]
 
 [[package]]

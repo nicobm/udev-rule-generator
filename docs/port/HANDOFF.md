@@ -17,7 +17,7 @@ python3 -m pytest agent_tools -q
 ```
 
 `agent_tools/test_build.py` compila el workspace y compara la CLI de Rust
-contra las salidas grabadas en `agent_tools/golden/cli.json`, en 32 pruebas
+contra las salidas grabadas en `agent_tools/golden/cli.json`, en 36 pruebas
 (goldens del CLI, capturas reales y apertura de cada diálogo) con `udevadm`,
 `pkexec`, `lsusb`, `pgrep` y `flatpak` falsos.
 

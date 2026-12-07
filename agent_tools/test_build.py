@@ -493,6 +493,27 @@ def test_gui_screenshot(env: dict[str, str], tmp_path: Path) -> None:
     assert shot.stat().st_size > 10_000
 
 
+def test_cli_gui_launches_gui(env: dict[str, str], tmp_path: Path) -> None:
+    """`--gui` lanza el binario de la GUI que está al lado de la CLI."""
+    if RECORD:
+        pytest.skip("las capturas no se graban")
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        pytest.skip("sin display gráfico")
+    shot = tmp_path / "gui-cli.png"
+    environment = _side_env(env, "RUST")
+    environment["UDEV_RULE_GENERATOR_GUI_SCREENSHOT"] = str(shot)
+    completed = subprocess.run(
+        [str(RUST_BIN), "--gui"],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert shot.is_file()
+
+
 @pytest.mark.parametrize("dialog", ["hidden", "installed", "test", "emoji"])
 def test_gui_dialogs(env: dict[str, str], tmp_path: Path, dialog: str) -> None:
     """Cada diálogo abre y cierra sin errores críticos de GTK/libadwaita."""
@@ -515,6 +536,69 @@ def test_gui_dialogs(env: dict[str, str], tmp_path: Path, dialog: str) -> None:
     assert completed.returncode == 0, completed.stderr
     assert "CRITICAL" not in completed.stderr
     assert shot.is_file()
+
+
+def test_helper_binary_installs_and_removes(tmp_path: Path) -> None:
+    """El mismo binario atiende --helper: instala y elimina sin shell."""
+    binary = ROOT / "target" / "debug" / "udev-rule-generator"
+    source = tmp_path / "10-test.rules"
+    source.write_text('ACTION!="remove"\n')
+    rules = tmp_path / "rules"
+    install = subprocess.run(
+        [
+            str(binary),
+            "--helper",
+            str(rules),
+            "change",
+            "install",
+            str(source),
+            "10-test.rules",
+        ],
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+    assert install.returncode == 0, install.stderr
+    installed = rules / "10-test.rules"
+    assert installed.is_file()
+    assert installed.read_text() == 'ACTION!="remove"\n'
+    remove = subprocess.run(
+        [
+            str(binary),
+            "--helper",
+            str(rules),
+            "change",
+            "remove",
+            "10-test.rules",
+        ],
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+    assert remove.returncode == 0, remove.stderr
+    assert not installed.exists()
+
+
+def test_helper_binary_rejects_unknown_action() -> None:
+    binary = ROOT / "target" / "debug" / "udev-rule-generator"
+    result = subprocess.run(
+        [str(binary), "--helper", "/tmp", "change", "otra"],
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+    assert result.returncode == 2
+
+
+def test_helper_binary_requires_arguments() -> None:
+    binary = ROOT / "target" / "debug" / "udev-rule-generator"
+    result = subprocess.run(
+        [str(binary), "--helper"],
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+    assert result.returncode == 2
 
 
 def test_json_devices_roundtrip(golden: Any, env: dict[str, str]) -> None:
