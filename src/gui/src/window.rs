@@ -61,6 +61,10 @@ const ICONS: &[(&str, &str)] = &[
     ("dpad", "dpad-symbolic"),
 ];
 
+const PRESET_STEAM: &str = "steam-devices";
+const PRESET_GDU: &str = "game-devices-udev";
+const PRESET_BLACKLIST: &str = "joystick-blacklist";
+
 const COLORS: &[&str] = &[
     "red", "green", "yellow", "blue", "magenta", "cyan", "orange", "pink", "gray", "white",
 ];
@@ -384,19 +388,19 @@ impl Ui {
         self.setup_preset_row(
             &self.steam_row,
             &self.steam_toggle,
-            "steam-devices",
+            PRESET_STEAM,
             &self.steam_subtitle.borrow(),
         );
         self.setup_preset_row(
             &self.gdu_row,
             &self.gdu_toggle,
-            "game-devices-udev",
+            PRESET_GDU,
             &self.gdu_subtitle.borrow(),
         );
         self.setup_preset_row(
             &self.blacklist_row,
             &self.blacklist_toggle,
-            "udev-joystick-blacklist",
+            PRESET_BLACKLIST,
             &self.blacklist_subtitle.borrow(),
         );
         content.append(&self.external_group);
@@ -470,7 +474,7 @@ impl Ui {
                     .borrow_mut()
                     .pending
                     .presets
-                    .insert("steam-devices".into(), row.is_active());
+                    .insert(PRESET_STEAM.into(), row.is_active());
                 update_pending_ui(&ui);
             });
         }
@@ -489,7 +493,7 @@ impl Ui {
                     .borrow_mut()
                     .pending
                     .presets
-                    .insert("game-devices-udev".into(), row.is_active());
+                    .insert(PRESET_GDU.into(), row.is_active());
                 update_pending_ui(&ui);
             });
         }
@@ -497,7 +501,7 @@ impl Ui {
             let ui = Rc::clone(self);
             self.blacklist_toggle.connect_active_notify(move |row| {
                 debug_log(&format!(
-                    "preset udev-joystick-blacklist notify active={} updating={}",
+                    "preset joystick-blacklist notify active={} updating={}",
                     row.is_active(),
                     ui.updating.get()
                 ));
@@ -508,7 +512,7 @@ impl Ui {
                     .borrow_mut()
                     .pending
                     .presets
-                    .insert("udev-joystick-blacklist".into(), row.is_active());
+                    .insert(PRESET_BLACKLIST.into(), row.is_active());
                 update_pending_ui(&ui);
             });
         }
@@ -540,7 +544,8 @@ impl Ui {
         preset_id: &str,
         subtitle: &str,
     ) {
-        row.set_title(preset_id);
+        let title = preset_by_id(preset_id).title;
+        row.set_title(if title.is_empty() { preset_id } else { &title });
         row.set_subtitle(subtitle);
         row.set_use_markup(true);
         row.set_activatable(true);
@@ -740,19 +745,19 @@ impl Ui {
         for (id, complete) in flags {
             let pending = state.pending.presets.get(&id).copied();
             match id.as_str() {
-                "steam-devices" => state.steam_installed = complete,
-                "game-devices-udev" => state.gdu_installed = complete,
+                PRESET_STEAM => state.steam_installed = complete,
+                PRESET_GDU => state.gdu_installed = complete,
                 _ => state.blacklist_installed = complete,
             }
             let active = pending.unwrap_or(complete);
             let row = match id.as_str() {
-                "steam-devices" => self.steam_row.clone(),
-                "game-devices-udev" => self.gdu_row.clone(),
+                PRESET_STEAM => self.steam_row.clone(),
+                PRESET_GDU => self.gdu_row.clone(),
                 _ => self.blacklist_row.clone(),
             };
             let toggle = match id.as_str() {
-                "steam-devices" => self.steam_toggle.clone(),
-                "game-devices-udev" => self.gdu_toggle.clone(),
+                PRESET_STEAM => self.steam_toggle.clone(),
+                PRESET_GDU => self.gdu_toggle.clone(),
                 _ => self.blacklist_toggle.clone(),
             };
             let before = toggle.is_active();
@@ -778,11 +783,11 @@ impl Ui {
                 )
             };
             let mut tooltip = vec![text];
-            if id == "steam-devices" && !state.uinput {
+            if id == PRESET_STEAM && !state.uinput {
                 tooltip.push(tr!("Requiere el módulo uinput del kernel."));
             }
             row.set_tooltip_text(Some(&tooltip.join("\n")));
-            toggle.set_sensitive(!self.busy.get() && (id != "steam-devices" || state.uinput));
+            toggle.set_sensitive(!self.busy.get() && (id != PRESET_STEAM || state.uinput));
         }
         drop(state);
         update_pending_ui(self);
@@ -1595,16 +1600,10 @@ fn update_pending_ui(ui: &Rc<Ui>) {
         &pending_unknown,
         &pending_ignored,
         [
+            pending_presets.get(PRESET_STEAM).copied().unwrap_or(steam),
+            pending_presets.get(PRESET_GDU).copied().unwrap_or(gdu),
             pending_presets
-                .get("steam-devices")
-                .copied()
-                .unwrap_or(steam),
-            pending_presets
-                .get("game-devices-udev")
-                .copied()
-                .unwrap_or(gdu),
-            pending_presets
-                .get("udev-joystick-blacklist")
+                .get(PRESET_BLACKLIST)
                 .copied()
                 .unwrap_or(blacklist),
         ],
@@ -1696,9 +1695,9 @@ fn set_all_pending(ui: &Rc<Ui>, active: bool) {
     // "instalado"), así el maestro apaga todo aunque una detección previa
     // haya dejado un flag desactualizado.
     for (id, toggle, available) in [
-        ("steam-devices", &ui.steam_toggle, uinput),
-        ("game-devices-udev", &ui.gdu_toggle, true),
-        ("udev-joystick-blacklist", &ui.blacklist_toggle, true),
+        (PRESET_STEAM, &ui.steam_toggle, uinput),
+        (PRESET_GDU, &ui.gdu_toggle, true),
+        (PRESET_BLACKLIST, &ui.blacklist_toggle, true),
     ] {
         let visible = toggle.is_active();
         if active {
@@ -2615,6 +2614,17 @@ mod tests {
         );
         assert!(switches.contains(&false));
         assert!(!switches.iter().all(|active| *active));
+    }
+
+    #[test]
+    fn preset_keys_match_core_ids() {
+        let ids: std::collections::HashSet<String> = udev_rule_generator_core::presets::presets()
+            .into_iter()
+            .map(|preset| preset.id)
+            .collect();
+        for id in [PRESET_STEAM, PRESET_GDU, PRESET_BLACKLIST] {
+            assert!(ids.contains(id), "id de preset desconocido: {id}");
+        }
     }
 
     #[test]
