@@ -1470,20 +1470,16 @@ fn notify_device(ui: &Rc<Ui>, device: &Joystick, connected: bool) {
     notification.set_icon(&gio::ThemedIcon::new("input-gaming-symbolic"));
     notification.set_priority(gio::NotificationPriority::Normal);
     notification.set_default_action("app.show");
-    let state = if connected {
-        "connected"
-    } else {
-        "disconnected"
-    };
-    ui.app.send_notification(
-        Some(&format!(
-            "joystick-{state}-{:x}",
-            device.key.bytes().fold(0u64, |hash, byte| {
-                hash.wrapping_mul(31).wrapping_add(byte as u64)
-            })
-        )),
-        &notification,
+    // Un ID estable por dispositivo hace que la notificación nueva reemplace
+    // a la anterior (conectado/desconectado), en vez de apilarse detrás.
+    let notification_id = format!(
+        "joystick-{:x}",
+        device.key.bytes().fold(0u64, |hash, byte| {
+            hash.wrapping_mul(31).wrapping_add(byte as u64)
+        })
     );
+    ui.app
+        .send_notification(Some(&notification_id), &notification);
 }
 
 /// Estados de todos los interruptores que controla el maestro: dispositivos
