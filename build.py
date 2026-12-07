@@ -5,10 +5,11 @@ Uso:
   python3 build.py
   python3 build.py --debug
 
-En Fedora Atomic (Silverblue, Bazzite, ...) el script se re-ejecuta dentro
-del toolbox "udev-rule-generator" si flatpak-builder no está en el host.
-Dentro del toolbox instala lo que falte con dnf.  En distribuciones sin
-toolbox no toca el sistema: imprime el comando de instalación y sale.
+Si flatpak-builder está en el sistema, usa ese binario.  Si no está pero
+toolbox sí, el script se re-ejecuta dentro del toolbox
+"udev-rule-generator" e instala ahí lo que falte con dnf.  Si no hay ni
+flatpak-builder ni toolbox, muestra cómo instalarlo con el gestor de
+paquetes de la distribución o con distrobox, y sale.
 
 El manifiesto usa org.gnome.Platform/Sdk 51 (GTK4 + libadwaita) y los
 binarios de Rust que compila este script antes de llamar a flatpak-builder.
@@ -54,10 +55,11 @@ HELP_TEXT = """\
 #   python3 build.py
 #   python3 build.py --debug
 #
-# En Fedora Atomic (Silverblue, Bazzite, ...) el script se re-ejecuta dentro
-# del toolbox "udev-rule-generator" si flatpak-builder no está en el host.
-# Dentro del toolbox instala lo que falte con dnf.  En distribuciones sin
-# toolbox no toca el sistema: imprime el comando de instalación y sale.
+# Si flatpak-builder está en el sistema, usa ese binario.  Si no está pero
+# toolbox sí, el script se re-ejecuta dentro del toolbox
+# "udev-rule-generator" e instala ahí lo que falte con dnf.  Si no hay ni
+# flatpak-builder ni toolbox, muestra cómo instalarlo con el gestor de
+# paquetes o con distrobox, y sale.
 #
 # El manifiesto usa org.gnome.Platform/Sdk 51 (GTK4 + libadwaita)
 # y no necesita dependencias Python externas.  Si la instalación del sistema
@@ -83,30 +85,58 @@ def in_container() -> bool:
 
 
 def print_install_hint() -> None:
-    print("Faltan flatpak y/o flatpak-builder.", file=sys.stderr)
-    if shutil.which("rpm-ostree"):
-        print("  Fedora Atomic: instalá Toolbx y usá el toolbox:", file=sys.stderr)
-        print("    sudo rpm-ostree install toolbox", file=sys.stderr)
-        print("    (reiniciá y volvé a ejecutar este script)", file=sys.stderr)
-        print("  O instalá los paquetes en la capa del sistema:", file=sys.stderr)
+    """Explica cómo conseguir flatpak-builder sin toolbox."""
+    print("Falta flatpak o flatpak-builder.", file=sys.stderr)
+    print("", file=sys.stderr)
+    print(
+        "Instalalo de una de estas dos maneras y volvé a ejecutar "
+        "python3 build.py:",
+        file=sys.stderr,
+    )
+    print("", file=sys.stderr)
+    print(
+        "  1) Nativamente con el gestor de paquetes de tu distribución:",
+        file=sys.stderr,
+    )
+    managers = (
+        ("rpm-ostree", "sudo rpm-ostree install flatpak flatpak-builder"),
+        ("dnf", "sudo dnf install flatpak flatpak-builder"),
+        ("apt", "sudo apt install flatpak flatpak-builder"),
+        ("pacman", "sudo pacman -S flatpak flatpak-builder"),
+        ("zypper", "sudo zypper install flatpak flatpak-builder"),
+    )
+    printed = False
+    for manager, command in managers:
+        if shutil.which(manager):
+            print(f"     {command}", file=sys.stderr)
+            printed = True
+    if not printed:
         print(
-            "    sudo rpm-ostree install flatpak flatpak-builder",
+            "     Instalá los paquetes 'flatpak' y 'flatpak-builder'.",
             file=sys.stderr,
         )
-    elif shutil.which("dnf"):
-        print("  sudo dnf install flatpak flatpak-builder", file=sys.stderr)
-    elif shutil.which("apt"):
-        print("  sudo apt install flatpak flatpak-builder", file=sys.stderr)
-    elif shutil.which("pacman"):
-        print("  sudo pacman -S flatpak flatpak-builder", file=sys.stderr)
-    elif shutil.which("zypper"):
-        print("  sudo zypper install flatpak flatpak-builder", file=sys.stderr)
-    else:
-        print(
-            "  Instalá los paquetes 'flatpak' y 'flatpak-builder'.",
-            file=sys.stderr,
-        )
-    print("Después volvé a ejecutar: python3 build.py", file=sys.stderr)
+    print("", file=sys.stderr)
+    print("  2) Con distrobox:", file=sys.stderr)
+    print(
+        "     Instalá distrobox: "
+        "https://github.com/89luca89/distrobox#installation",
+        file=sys.stderr,
+    )
+    print(
+        "     distrobox create --name udev-rule-generator "
+        "--image fedora:latest",
+        file=sys.stderr,
+    )
+    print(
+        "     distrobox enter udev-rule-generator -- sudo dnf install -y "
+        "flatpak flatpak-builder cargo rust gcc pkgconf-pkg-config "
+        "gtk4-devel libadwaita-devel",
+        file=sys.stderr,
+    )
+    print(
+        "     distrobox enter udev-rule-generator -- python3 build.py",
+        file=sys.stderr,
+    )
 
 
 def toolbox_has_container(name: str) -> bool:
@@ -144,7 +174,7 @@ def ensure_rust_toolchain() -> bool:
         needed = probe.returncode != 0
     if not needed:
         return True
-    if not (in_toolbox() and shutil.which("dnf")):
+    if not ((in_toolbox() or in_container()) and shutil.which("dnf")):
         print(
             "Falta el toolchain de Rust (cargo) o las cabeceras de GTK4.\n"
             "  sudo dnf install cargo rust gcc pkgconf-pkg-config "
@@ -274,19 +304,26 @@ def install_flatpak_ref(ref: str) -> bool:
     return run_ok(["flatpak", "install", "-y", "--user", "flathub", ref])
 
 
+def choose_builder() -> str | None:
+    """Elige dónde compilar.
+
+    - "host": hay flatpak-builder en el sistema.
+    - "container": ya estamos dentro de un toolbox/contenedor.
+    - "toolbox": no hay flatpak-builder pero sí toolbox.
+    - None: no hay ninguno de los dos; hay que explicar cómo instalar.
+    """
+    if shutil.which("flatpak-builder"):
+        return "host"
+    if in_toolbox() or in_container():
+        return "container"
+    if shutil.which("toolbox"):
+        return "toolbox"
+    return None
+
+
 def main(argv: list[str]) -> int:
-    # 1. Sin flatpak-builder en Fedora Atomic: entrar al toolbox.
-    if (
-        not in_toolbox()
-        and not in_container()
-        and (
-            not shutil.which("flatpak")
-            or not shutil.which("flatpak-builder")
-        )
-    ):
-        if not shutil.which("toolbox"):
-            print_install_hint()
-            return 1
+    choice = choose_builder()
+    if choice == "toolbox":
         if not toolbox_has_container(TOOLBOX_NAME):
             print(f"Creando el toolbox {TOOLBOX_NAME}...")
             run_checked(
@@ -310,11 +347,15 @@ def main(argv: list[str]) -> int:
             ],
             env,
         )
+    elif choice is None:
+        print_install_hint()
+        return 1
 
-    # 2. Dentro del toolbox, instalar flatpak-builder si falta.
-    if not shutil.which("flatpak") or not shutil.which("flatpak-builder"):
-        if in_toolbox() and shutil.which("dnf"):
-            print("Instalando flatpak y flatpak-builder en el toolbox...")
+    # 2. Dentro del toolbox (o de un contenedor donde se ejecute el script),
+    #    instalar flatpak y flatpak-builder si faltan.
+    if (in_toolbox() or in_container()) and shutil.which("dnf"):
+        if not shutil.which("flatpak") or not shutil.which("flatpak-builder"):
+            print("Instalando flatpak y flatpak-builder en el contenedor...")
             command = ["dnf", "install", "-y", "flatpak", "flatpak-builder"]
             if os.geteuid() != 0:
                 command = ["sudo", *command]

@@ -312,6 +312,58 @@ def test_cargo_workspace_tests() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def _load_build_module() -> Any:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "urcg_build", ROOT / "build.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    "binaries,toolbox,container,expected",
+    [
+        ({"flatpak-builder"}, False, False, "host"),
+        ({"flatpak-builder"}, True, False, "host"),
+        ({"toolbox"}, False, False, "toolbox"),
+        ({"dnf", "apt"}, False, False, None),
+        (set(), False, True, "container"),
+    ],
+)
+def test_build_choice(
+    monkeypatch: pytest.MonkeyPatch,
+    binaries: set[str],
+    toolbox: bool,
+    container: bool,
+    expected: str | None,
+) -> None:
+    """flatpak-builder > toolbox > contenedor > mensaje de instalación."""
+    build = _load_build_module()
+    monkeypatch.setattr(
+        build.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name in binaries else None,
+    )
+    monkeypatch.setattr(build, "in_toolbox", lambda: toolbox)
+    monkeypatch.setattr(build, "in_container", lambda: container)
+    assert build.choose_builder() == expected
+
+
+def test_build_hint_mentions_distrobox(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build = _load_build_module()
+    monkeypatch.setattr(build.shutil, "which", lambda name: None)
+    assert build.main([]) == 1
+    captured = capsys.readouterr()
+    assert "distrobox" in captured.err
+    assert "flatpak-builder" in captured.err
+
+
 def test_version(golden: Any, env: dict[str, str]) -> None:
     golden(["--version"], env)
 

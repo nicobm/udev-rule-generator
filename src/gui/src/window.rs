@@ -196,6 +196,51 @@ fn link_markup(url: &str) -> String {
     format!("<a href=\"{escaped}\">{escaped}</a>")
 }
 
+/// Filas de la sección Ignorados y su estado deseado (ON = deshabilitado).
+fn ignored_entries(
+    records: &[KnownDevice],
+    connected: &[Joystick],
+    pending_ignored: &indexmap::IndexMap<String, bool>,
+) -> Vec<(Joystick, Option<KnownDevice>, bool)> {
+    let ignored_ids: std::collections::HashSet<String> = connected
+        .iter()
+        .filter(|device| device.is_ignorable())
+        .map(device_identity)
+        .collect();
+    let mut items: Vec<(Joystick, Option<KnownDevice>, bool)> = Vec::new();
+    let known_ids: std::collections::HashSet<String> = records
+        .iter()
+        .filter(|record| record.ignorable || ignored_ids.contains(&record.id))
+        .filter(|record| !record.hidden)
+        .map(|record| record.id.clone())
+        .collect();
+    for record in records {
+        if !(record.ignorable || ignored_ids.contains(&record.id)) || record.hidden {
+            continue;
+        }
+        let joystick = connected
+            .iter()
+            .find(|device| device_identity(device) == record.id)
+            .cloned()
+            .unwrap_or_else(|| record.to_joystick());
+        let ignored = pending_ignored
+            .get(&record.id)
+            .copied()
+            .unwrap_or(record.ignored);
+        items.push((joystick, Some(record.clone()), ignored));
+    }
+    for device in connected {
+        let identity = device_identity(device);
+        if !device.is_ignorable() || known_ids.contains(&identity) {
+            continue;
+        }
+        let ignored = pending_ignored.get(&identity).copied().unwrap_or(false);
+        items.push((device.clone(), None, ignored));
+    }
+    items.sort_by_key(|(device, _record, _ignored)| device.display_name().to_lowercase());
+    items
+}
+
 impl Ui {
     pub fn new(app: adw::Application) -> Rc<Ui> {
         let window = adw::ApplicationWindow::builder()
@@ -794,42 +839,7 @@ impl Ui {
             let state = self.state.borrow();
             (state.store.devices(), state.connected.clone())
         };
-        let ignored_ids: std::collections::HashSet<String> = connected
-            .iter()
-            .filter(|device| device.is_ignorable())
-            .map(device_identity)
-            .collect();
-        let mut items: Vec<(Joystick, Option<KnownDevice>, bool)> = Vec::new();
-        let known_ids: std::collections::HashSet<String> = records
-            .iter()
-            .filter(|record| record.ignorable || ignored_ids.contains(&record.id))
-            .filter(|record| !record.hidden)
-            .map(|record| record.id.clone())
-            .collect();
-        for record in &records {
-            if !(record.ignorable || ignored_ids.contains(&record.id)) || record.hidden {
-                continue;
-            }
-            let joystick = connected
-                .iter()
-                .find(|device| device_identity(device) == record.id)
-                .cloned()
-                .unwrap_or_else(|| record.to_joystick());
-            let ignored = pending
-                .ignored
-                .get(&record.id)
-                .copied()
-                .unwrap_or(record.ignored);
-            items.push((joystick, Some(record.clone()), ignored));
-        }
-        for device in &connected {
-            let identity = device_identity(device);
-            if !device.is_ignorable() || known_ids.contains(&identity) {
-                continue;
-            }
-            items.push((device.clone(), None, false));
-        }
-        items.sort_by_key(|(device, _record, _ignored)| device.display_name().to_lowercase());
+        let items = ignored_entries(&records, &connected, &pending.ignored);
         if items.is_empty() {
             self.ignored_group.set_visible(false);
             return;
@@ -2533,6 +2543,24 @@ mod tests {
         );
         assert!(switches.contains(&false));
         assert!(!switches.iter().all(|active| *active));
+    }
+
+    #[test]
+    fn ignored_connected_device_follows_pending_on() {
+        let led = ignorable_led();
+        let mut pending = indexmap::IndexMap::new();
+        pending.insert(device_identity(&led), true);
+        let entries = ignored_entries(&[], &[led], &pending);
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].2, "el switch debe quedar en ON");
+    }
+
+    #[test]
+    fn ignored_connected_device_defaults_off() {
+        let led = ignorable_led();
+        let entries = ignored_entries(&[], &[led], &indexmap::IndexMap::new());
+        assert_eq!(entries.len(), 1);
+        assert!(!entries[0].2);
     }
 
     #[test]
