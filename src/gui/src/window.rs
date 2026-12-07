@@ -1573,17 +1573,26 @@ fn update_pending_ui(ui: &Rc<Ui>) {
     ui.updating.set(false);
 }
 
+/// Estado pendiente que hay que guardar para una regla externa.
+///
+/// `visible` es el estado actual del interruptor (lo que ve el usuario),
+/// `active` el valor que impone el maestro y `available` si la regla puede
+/// funcionar (steam-devices necesita uinput). `None` significa "sin cambio".
+fn preset_pending(visible: bool, active: bool, available: bool) -> Option<bool> {
+    if active && !available {
+        return None;
+    }
+    if visible == active {
+        None
+    } else {
+        Some(active)
+    }
+}
+
 fn set_all_pending(ui: &Rc<Ui>, active: bool) {
-    let (devices, connected, uinput, steam, gdu, blacklist) = {
+    let (devices, connected, uinput) = {
         let state = ui.state.borrow();
-        (
-            state.store.devices(),
-            state.connected.clone(),
-            state.uinput,
-            state.steam_installed,
-            state.gdu_installed,
-            state.blacklist_installed,
-        )
+        (state.store.devices(), state.connected.clone(), state.uinput)
     };
     let ignorable: std::collections::HashSet<String> = connected
         .iter()
@@ -1639,18 +1648,21 @@ fn set_all_pending(ui: &Rc<Ui>, active: bool) {
             state.pending.known.shift_remove(&identity);
         }
     }
-    for (id, available, installed) in [
-        ("steam-devices", uinput, steam),
-        ("game-devices-udev", true, gdu),
-        ("udev-joystick-blacklist", true, blacklist),
+    // Se usa el estado visible de cada interruptor (no solo el flag de
+    // "instalado"), así el maestro apaga todo aunque una detección previa
+    // haya dejado un flag desactualizado.
+    for (id, toggle, available) in [
+        ("steam-devices", &ui.steam_toggle, uinput),
+        ("game-devices-udev", &ui.gdu_toggle, true),
+        ("udev-joystick-blacklist", &ui.blacklist_toggle, true),
     ] {
-        if !available {
-            continue;
-        }
-        if installed == active {
-            state.pending.presets.shift_remove(id);
-        } else {
-            state.pending.presets.insert(id.to_string(), active);
+        match preset_pending(toggle.is_active(), active, available) {
+            Some(value) => {
+                state.pending.presets.insert(id.to_string(), value);
+            }
+            None => {
+                state.pending.presets.shift_remove(id);
+            }
         }
     }
     // Interruptores de Ignorados: ON deshabilita y libera el nodo js.
@@ -2543,6 +2555,23 @@ mod tests {
         );
         assert!(switches.contains(&false));
         assert!(!switches.iter().all(|active| *active));
+    }
+
+    #[test]
+    fn preset_pending_turns_off_a_visible_switch() {
+        // El caso reportado: el maestro se apaga y una regla externa visible
+        // en ON tiene que quedar en OFF aunque su flag "instalado" sea falso.
+        assert_eq!(preset_pending(true, false, true), Some(false));
+        assert_eq!(preset_pending(true, false, false), Some(false));
+    }
+
+    #[test]
+    fn preset_pending_only_changes_what_differs() {
+        assert_eq!(preset_pending(false, true, true), Some(true));
+        assert_eq!(preset_pending(true, true, true), None);
+        assert_eq!(preset_pending(false, false, true), None);
+        assert_eq!(preset_pending(true, true, false), None);
+        assert_eq!(preset_pending(false, true, false), None);
     }
 
     #[test]
