@@ -443,6 +443,11 @@ impl Ui {
         {
             let ui = Rc::clone(self);
             self.master_switch.connect_active_notify(move |switch| {
+                debug_log(&format!(
+                    "master notify active={} updating={}",
+                    switch.is_active(),
+                    ui.updating.get()
+                ));
                 if ui.updating.get() {
                     return;
                 }
@@ -453,6 +458,11 @@ impl Ui {
         {
             let ui = Rc::clone(self);
             self.steam_toggle.connect_active_notify(move |row| {
+                debug_log(&format!(
+                    "preset steam-devices notify active={} updating={}",
+                    row.is_active(),
+                    ui.updating.get()
+                ));
                 if ui.updating.get() {
                     return;
                 }
@@ -467,6 +477,11 @@ impl Ui {
         {
             let ui = Rc::clone(self);
             self.gdu_toggle.connect_active_notify(move |row| {
+                debug_log(&format!(
+                    "preset game-devices-udev notify active={} updating={}",
+                    row.is_active(),
+                    ui.updating.get()
+                ));
                 if ui.updating.get() {
                     return;
                 }
@@ -481,6 +496,11 @@ impl Ui {
         {
             let ui = Rc::clone(self);
             self.blacklist_toggle.connect_active_notify(move |row| {
+                debug_log(&format!(
+                    "preset udev-joystick-blacklist notify active={} updating={}",
+                    row.is_active(),
+                    ui.updating.get()
+                ));
                 if ui.updating.get() {
                     return;
                 }
@@ -642,6 +662,14 @@ impl Ui {
                     if ui.closing.get() {
                         return;
                     }
+                    debug_log(&format!(
+                        "refresh_metadata rules={}",
+                        rules
+                            .iter()
+                            .map(|rule| rule.filename.as_str())
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    ));
                     {
                         let mut state = ui.state.borrow_mut();
                         state.uinput = available;
@@ -727,9 +755,14 @@ impl Ui {
                 "game-devices-udev" => self.gdu_toggle.clone(),
                 _ => self.blacklist_toggle.clone(),
             };
+            let before = toggle.is_active();
             self.updating.set(true);
             toggle.set_active(active);
             self.updating.set(false);
+            debug_log(&format!(
+                "update_preset_switches {id}: pending={pending:?} complete={complete} before={before} after={}",
+                toggle.is_active()
+            ));
             let (count, total) = state.preset_counts.get(&id).copied().unwrap_or((0, 0));
             let text = if total == 1 {
                 tr!(
@@ -1510,6 +1543,16 @@ fn collect_master_switches(
     switches
 }
 
+fn debug_enabled() -> bool {
+    std::env::var_os("UDEV_RULE_GENERATOR_GUI_DEBUG").is_some()
+}
+
+fn debug_log(message: &str) {
+    if debug_enabled() {
+        eprintln!("[debug] {message}");
+    }
+}
+
 fn update_pending_ui(ui: &Rc<Ui>) {
     let pending = ui.state.borrow().has_pending();
     ui.apply_bar.set_visible(pending || ui.busy.get());
@@ -1590,6 +1633,7 @@ fn preset_pending(visible: bool, active: bool, available: bool) -> Option<bool> 
 }
 
 fn set_all_pending(ui: &Rc<Ui>, active: bool) {
+    debug_log(&format!("set_all_pending active={active}"));
     let (devices, connected, uinput) = {
         let state = ui.state.borrow();
         (state.store.devices(), state.connected.clone(), state.uinput)
@@ -1656,18 +1700,28 @@ fn set_all_pending(ui: &Rc<Ui>, active: bool) {
         ("game-devices-udev", &ui.gdu_toggle, true),
         ("udev-joystick-blacklist", &ui.blacklist_toggle, true),
     ] {
+        let visible = toggle.is_active();
         if active {
-            match preset_pending(toggle.is_active(), true, available) {
+            match preset_pending(visible, true, available) {
                 Some(value) => {
+                    debug_log(&format!(
+                        "preset {id}: visible={visible} available={available} -> pending={value}"
+                    ));
                     state.pending.presets.insert(id.to_string(), value);
                 }
                 None => {
+                    debug_log(&format!(
+                        "preset {id}: visible={visible} available={available} -> sin cambio"
+                    ));
                     state.pending.presets.shift_remove(id);
                 }
             }
         } else {
             // Apagar el maestro siempre es autoritativo: aunque el estado
             // visible quedara desincronizado, la regla externa se apaga.
+            debug_log(&format!(
+                "preset {id}: visible={visible} -> pending=false (maestro off)"
+            ));
             state.pending.presets.insert(id.to_string(), false);
         }
     }
@@ -1716,16 +1770,6 @@ fn set_all_pending(ui: &Rc<Ui>, active: bool) {
     // maestro de inmediato.
     let rules = ui.state.borrow().installed.clone();
     ui.update_preset_switches(&rules);
-    if !active {
-        // Quitar los "false" que no cambian nada (no hay reglas instaladas).
-        let mut state = ui.state.borrow_mut();
-        let counts = state.preset_counts.clone();
-        for (id, (count, _total)) in counts {
-            if count == 0 && state.pending.presets.get(&id) == Some(&false) {
-                state.pending.presets.shift_remove(&id);
-            }
-        }
-    }
     update_pending_ui(ui);
 }
 
