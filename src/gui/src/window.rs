@@ -940,6 +940,7 @@ impl Ui {
             });
         }
         row.add_suffix(&hide);
+        add_hover_button(&row, &hide, 1.0);
 
         if let Some(device) = connected {
             let label = if device.js_devices.is_empty() {
@@ -1070,9 +1071,22 @@ impl Ui {
         button.add_css_class("flat");
         button.add_css_class("device-icon-button");
         button.set_valign(gtk::Align::Center);
+        button.set_size_request(36, 36);
+        button.set_has_frame(false);
+        button.set_tooltip_text(Some(&tr!("Elegir icono")));
+        let icon_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        icon_box.set_size_request(34, 34);
+        icon_box.set_valign(gtk::Align::Center);
+        icon_box.add_css_class("device-icon-color");
+        icon_box.add_css_class(&format!("device-color-{color_id}"));
         let image = gtk::Image::from_icon_name(&icon_name(&icon_id));
-        image.set_pixel_size(20);
-        button.set_child(Some(&image));
+        image.set_pixel_size(18);
+        image.set_halign(gtk::Align::Center);
+        image.set_valign(gtk::Align::Center);
+        image.set_hexpand(true);
+        image.set_vexpand(true);
+        icon_box.append(&image);
+        button.set_child(Some(&icon_box));
 
         let popover = gtk::Popover::new();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -1125,10 +1139,15 @@ impl Ui {
                 let ui = Rc::clone(self);
                 let device_id = device_id.to_string();
                 let choice = (*choice).to_string();
+                let icon_box = icon_box.clone();
                 cell.connect_clicked(move |_| {
                     let mut state = ui.state.borrow_mut();
                     let _ = state.store.set_color(&device_id, &choice);
                     drop(state);
+                    for color in COLORS {
+                        icon_box.remove_css_class(&format!("device-color-{color}"));
+                    }
+                    icon_box.add_css_class(&format!("device-color-{choice}"));
                     ui.reload();
                 });
             }
@@ -1164,6 +1183,7 @@ impl Ui {
             });
         }
         row.add_suffix(&button);
+        add_hover_button(row, &button, 0.55);
         alias_active
     }
 
@@ -1238,6 +1258,7 @@ impl Ui {
             });
         }
         row.add_suffix(&button);
+        add_hover_button(row, &button, 1.0);
     }
 
     pub fn shutdown(&self) {
@@ -1336,6 +1357,31 @@ fn has_hardware_id(vendor_id: &str, product_id: &str) -> bool {
     hex(&vendor) && hex(&product) && vendor != "0000" && product != "0000"
 }
 
+fn set_hover_opacity(button: &gtk::Button, visible: bool, opacity: f64) {
+    button.set_opacity(if visible { opacity } else { 0.0 });
+    button.set_can_target(visible);
+    button.set_focusable(visible);
+}
+
+/// Muestra un botón solo mientras el puntero está sobre la fila.
+fn add_hover_button(row: &adw::ActionRow, button: &gtk::Button, opacity: f64) {
+    let motion = gtk::EventControllerMotion::new();
+    let enter_button = button.clone();
+    motion.connect_enter(move |_, _, _| {
+        enter_button.set_opacity(opacity);
+        enter_button.set_can_target(true);
+        enter_button.set_focusable(true);
+    });
+    let leave_button = button.clone();
+    motion.connect_leave(move |_| {
+        leave_button.set_opacity(0.0);
+        leave_button.set_can_target(false);
+        leave_button.set_focusable(false);
+    });
+    row.add_controller(motion);
+    set_hover_opacity(button, false, opacity);
+}
+
 fn js_nodes_label(device: &Joystick) -> String {
     let mut names: Vec<String> = Vec::new();
     for node in &device.js_devices {
@@ -1387,31 +1433,16 @@ fn notify_device(ui: &Rc<Ui>, device: &Joystick, connected: bool) {
     );
 }
 
-fn update_pending_ui(ui: &Rc<Ui>) {
-    let pending = ui.state.borrow().has_pending();
-    ui.apply_bar.set_visible(pending || ui.busy.get());
-    let pending_text = if pending {
-        tr!("Cambios pendientes")
-    } else {
-        String::new()
-    };
-    ui.apply_label.set_text(&pending_text);
-    ui.apply_button.set_sensitive(pending && !ui.busy.get());
-
-    let devices = ui.state.borrow().store.devices();
-    let connected = ui.state.borrow().connected.clone();
-    let (pending_known, pending_unknown, pending_presets, steam, gdu, blacklist, uinput) = {
-        let state = ui.state.borrow();
-        (
-            state.pending.known.clone(),
-            state.pending.unknown.clone(),
-            state.pending.presets.clone(),
-            state.steam_installed,
-            state.gdu_installed,
-            state.blacklist_installed,
-            state.uinput,
-        )
-    };
+/// Estados de todos los interruptores que controla el maestro: dispositivos
+/// visibles, conectados sin guardar, ignorados y las tres reglas externas.
+fn collect_master_switches(
+    devices: &[KnownDevice],
+    connected: &[Joystick],
+    pending_known: &indexmap::IndexMap<String, bool>,
+    pending_unknown: &indexmap::IndexMap<String, Joystick>,
+    pending_ignored: &indexmap::IndexMap<String, bool>,
+    presets: [bool; 3],
+) -> Vec<bool> {
     let ignorable: std::collections::HashSet<String> = connected
         .iter()
         .filter(|device| device.is_ignorable())
@@ -1419,7 +1450,7 @@ fn update_pending_ui(ui: &Rc<Ui>) {
         .collect();
     let mut switches: Vec<bool> = Vec::new();
     let mut device_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for record in &devices {
+    for record in devices {
         if record.hidden
             || record.ignorable
             || ignorable.contains(&record.id)
@@ -1435,7 +1466,7 @@ fn update_pending_ui(ui: &Rc<Ui>) {
                 .unwrap_or(record.active),
         );
     }
-    for device in &connected {
+    for device in connected {
         let identity = device_identity(device);
         if device.is_ignorable()
             || device_ids.contains(&identity)
@@ -1445,25 +1476,86 @@ fn update_pending_ui(ui: &Rc<Ui>) {
         }
         switches.push(pending_unknown.contains_key(&identity));
     }
-    switches.push(
-        pending_presets
-            .get("steam-devices")
-            .copied()
-            .unwrap_or(steam),
+    let mut known_ignored: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for record in devices {
+        if !(record.ignorable || ignorable.contains(&record.id)) || record.hidden {
+            continue;
+        }
+        known_ignored.insert(record.id.clone());
+        switches.push(
+            pending_ignored
+                .get(&record.id)
+                .copied()
+                .unwrap_or(record.ignored),
+        );
+    }
+    for device in connected {
+        let identity = device_identity(device);
+        if !device.is_ignorable() || known_ignored.contains(&identity) {
+            continue;
+        }
+        switches.push(pending_ignored.get(&identity).copied().unwrap_or(false));
+    }
+    switches.extend_from_slice(&presets);
+    switches
+}
+
+fn update_pending_ui(ui: &Rc<Ui>) {
+    let pending = ui.state.borrow().has_pending();
+    ui.apply_bar.set_visible(pending || ui.busy.get());
+    let pending_text = if pending {
+        tr!("Cambios pendientes")
+    } else {
+        String::new()
+    };
+    ui.apply_label.set_text(&pending_text);
+    ui.apply_button.set_sensitive(pending && !ui.busy.get());
+
+    let (
+        devices,
+        connected,
+        pending_known,
+        pending_unknown,
+        pending_ignored,
+        pending_presets,
+        steam,
+        gdu,
+        blacklist,
+    ) = {
+        let state = ui.state.borrow();
+        (
+            state.store.devices(),
+            state.connected.clone(),
+            state.pending.known.clone(),
+            state.pending.unknown.clone(),
+            state.pending.ignored.clone(),
+            state.pending.presets.clone(),
+            state.steam_installed,
+            state.gdu_installed,
+            state.blacklist_installed,
+        )
+    };
+    let switches = collect_master_switches(
+        &devices,
+        &connected,
+        &pending_known,
+        &pending_unknown,
+        &pending_ignored,
+        [
+            pending_presets
+                .get("steam-devices")
+                .copied()
+                .unwrap_or(steam),
+            pending_presets
+                .get("game-devices-udev")
+                .copied()
+                .unwrap_or(gdu),
+            pending_presets
+                .get("udev-joystick-blacklist")
+                .copied()
+                .unwrap_or(blacklist),
+        ],
     );
-    switches.push(
-        pending_presets
-            .get("game-devices-udev")
-            .copied()
-            .unwrap_or(gdu),
-    );
-    switches.push(
-        pending_presets
-            .get("udev-joystick-blacklist")
-            .copied()
-            .unwrap_or(blacklist),
-    );
-    let _ = uinput;
     let all_on = switches.iter().all(|active| *active);
     ui.master_switch.set_sensitive(!ui.busy.get());
     ui.updating.set(true);
@@ -1472,11 +1564,11 @@ fn update_pending_ui(ui: &Rc<Ui>) {
 }
 
 fn set_all_pending(ui: &Rc<Ui>, active: bool) {
-    let devices = ui.state.borrow().store.devices();
-    let connected = ui.state.borrow().connected.clone();
-    let (uinput, steam, gdu, blacklist) = {
+    let (devices, connected, uinput, steam, gdu, blacklist) = {
         let state = ui.state.borrow();
         (
+            state.store.devices(),
+            state.connected.clone(),
             state.uinput,
             state.steam_installed,
             state.gdu_installed,
@@ -1499,7 +1591,7 @@ fn set_all_pending(ui: &Rc<Ui>, active: bool) {
         .map(|record| record.id.clone())
         .collect();
     let mut state = ui.state.borrow_mut();
-    for record in devices {
+    for record in &devices {
         if !known_ids.contains(&record.id) {
             continue;
         }
@@ -1549,6 +1641,45 @@ fn set_all_pending(ui: &Rc<Ui>, active: bool) {
             state.pending.presets.shift_remove(id);
         } else {
             state.pending.presets.insert(id.to_string(), active);
+        }
+    }
+    // Interruptores de Ignorados: ON deshabilita y libera el nodo js.
+    let mut known_ignored: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for record in &devices {
+        if !(record.ignorable || ignorable.contains(&record.id)) || record.hidden {
+            continue;
+        }
+        known_ignored.insert(record.id.clone());
+        if record.ignored == active {
+            state.pending.ignored.shift_remove(&record.id);
+            state.pending.ignored_joysticks.shift_remove(&record.id);
+        } else {
+            let joystick = connected
+                .iter()
+                .find(|device| device_identity(device) == record.id)
+                .cloned()
+                .unwrap_or_else(|| record.to_joystick());
+            state.pending.ignored.insert(record.id.clone(), active);
+            state
+                .pending
+                .ignored_joysticks
+                .insert(record.id.clone(), joystick);
+        }
+    }
+    for device in &connected {
+        let identity = device_identity(device);
+        if !device.is_ignorable() || known_ignored.contains(&identity) {
+            continue;
+        }
+        if active {
+            state.pending.ignored.insert(identity.clone(), true);
+            state
+                .pending
+                .ignored_joysticks
+                .insert(identity, device.clone());
+        } else {
+            state.pending.ignored.shift_remove(&identity);
+            state.pending.ignored_joysticks.shift_remove(&identity);
         }
     }
     drop(state);
@@ -2347,4 +2478,77 @@ pub fn read_usb(
 /// Detección de solo mandos (usada por pruebas).
 pub fn detect_joysticks_only(host: &Host) -> Vec<Joystick> {
     detect_joysticks(host)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use udev_rule_generator_core::devices::make_joystick;
+
+    fn saved(id: &str, active: bool) -> KnownDevice {
+        KnownDevice {
+            id: id.to_string(),
+            name: "Pad".to_string(),
+            vendor_id: "045e".to_string(),
+            product_id: "0b12".to_string(),
+            active,
+            ..KnownDevice::default()
+        }
+    }
+
+    fn ignorable_led() -> Joystick {
+        let mut device = make_joystick("led", "LED Controller", "26ce", "01a2", "usb");
+        device.js_devices = vec!["/dev/input/js2".to_string()];
+        device
+            .properties
+            .insert("ID_INPUT".to_string(), "1".to_string());
+        device
+    }
+
+    fn no_pending() -> (
+        indexmap::IndexMap<String, bool>,
+        indexmap::IndexMap<String, Joystick>,
+        indexmap::IndexMap<String, bool>,
+    ) {
+        (
+            indexmap::IndexMap::new(),
+            indexmap::IndexMap::new(),
+            indexmap::IndexMap::new(),
+        )
+    }
+
+    #[test]
+    fn master_is_off_when_an_ignored_switch_is_off() {
+        let (known, unknown, ignored) = no_pending();
+        let mut led = ignorable_led();
+        led.properties
+            .insert("ID_INPUT_JOYSTICK".to_string(), "0".to_string());
+        let switches = collect_master_switches(
+            &[saved("pad", true)],
+            &[led],
+            &known,
+            &unknown,
+            &ignored,
+            [true, true, true],
+        );
+        assert!(switches.contains(&false));
+        assert!(!switches.iter().all(|active| *active));
+    }
+
+    #[test]
+    fn master_is_on_when_every_switch_including_ignored_is_on() {
+        let (known, unknown, ignored) = no_pending();
+        let mut record = saved("led", true);
+        record.ignorable = true;
+        record.ignored = true;
+        let switches = collect_master_switches(
+            &[saved("pad", true), record],
+            &[],
+            &known,
+            &unknown,
+            &ignored,
+            [true, true, true],
+        );
+        assert!(switches.iter().all(|active| *active));
+    }
 }
