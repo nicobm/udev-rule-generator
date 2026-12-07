@@ -1,0 +1,62 @@
+app-id: io.github.nicobm.UdevRuleGenerator
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: udev-rule-generator-gui
+finish-args:
+- --socket=wayland
+- --device=input
+- --talk-name=org.freedesktop.Flatpak
+- --unshare=network
+modules:
+- name: udev-rule-generator
+  buildsystem: simple
+  build-commands:
+  - install -d /app/lib/udev-rule-generator/core/data/presets /app/bin /app/share/applications /app/share/metainfo /app/share/icons/hicolor/scalable/apps /app/share/udev-rule-generator/icons /app/share/doc/udev-rule-generator
+  - install -Dm755 build-bin/udev-rule-generator /app/bin/udev-rule-generator
+  - install -Dm755 build-bin/udev-rule-generator-gui /app/bin/udev-rule-generator-gui
+  - cp -a preset-data/. /app/lib/udev-rule-generator/core/data/presets/
+  - install -Dm644 data/privileged-helper /app/lib/udev-rule-generator/core/data/privileged-helper
+  - cp -a data/gui/icons/. /app/share/udev-rule-generator/icons/
+  - install -Dm644 data/gui/io.github.nicobm.UdevRuleGenerator.desktop /app/share/applications/io.github.nicobm.UdevRuleGenerator.desktop
+  - install -Dm644 data/gui/io.github.nicobm.UdevRuleGenerator.metainfo.xml /app/share/metainfo/io.github.nicobm.UdevRuleGenerator.metainfo.xml
+  - install -Dm644 data/gui/icons/hicolor/scalable/apps/io.github.nicobm.UdevRuleGenerator.svg /app/share/icons/hicolor/scalable/apps/io.github.nicobm.UdevRuleGenerator.svg
+  - install -Dm644 LICENSE /app/share/doc/udev-rule-generator/LICENSE
+  - install -Dm644 THIRD_PARTY_NOTICES.md /app/share/doc/udev-rule-generator/THIRD_PARTY_NOTICES.md
+  - install -Dm644 README.md /app/share/doc/udev-rule-generator/README.md
+  sources:
+  - type: dir
+    path: build-bin
+    dest: build-bin
+  - type: file
+    url: https://github.com/ValveSoftware/steam-devices/archive/refs/tags/v1.0.0.61.zip
+    sha256: e4134dfb10cbab3ea453252729ed7d9786f37cdf216c7571aab900b878798586
+    dest: preset-data
+    dest-filename: steam-devices.zip
+  - type: file
+    url: https://codeberg.org/fabiscafe/game-devices-udev/archive/1.1.zip
+    sha256: 09f09835286bc3b3ccf537df7f878b11d33e24f497ff26a8e3210484db442881
+    dest: preset-data
+    dest-filename: game-devices-udev.zip
+  - type: file
+    url: https://github.com/denilsonsa/udev-joystick-blacklist/archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip
+    sha256: 8a86963629af7053e46c2af9c88ffac64acd19011707834dea286741bcb28265
+    dest: preset-data
+    dest-filename: udev-joystick-blacklist.zip
+  - type: dir
+    path: .
+    skip:
+    - .git
+    - .flatpak-builder
+    - build-dir
+    - repo
+    - .venv
+    - target
+    - build-bin
+    - __pycache__
+    - '**/__pycache__'
+    - '*.pyc'
+    - .github
+    - docs
+    - agent_tools
+    - preset-data

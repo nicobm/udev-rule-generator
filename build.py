@@ -10,8 +10,9 @@ del toolbox "udev-rule-generator" si flatpak-builder no está en el host.
 Dentro del toolbox instala lo que falte con dnf.  En distribuciones sin
 toolbox no toca el sistema: imprime el comando de instalación y sale.
 
-El manifiesto usa org.gnome.Platform/Sdk 51 (GTK4 + libadwaita + PyGObject)
-y no necesita dependencias Python externas.  Si la instalación del sistema
+El manifiesto usa org.gnome.Platform/Sdk 51 (GTK4 + libadwaita) y los
+binarios de Rust que compila este script antes de llamar a flatpak-builder.
+Si la instalación del sistema
 tiene un remoto Flathub, el runtime y el SDK se instalan ahí para no
 duplicarlos en la instalación del usuario.  El resultado se exporta a repo/
 y se instala desde un remoto local deshabilitado, igual que en los otros
@@ -30,7 +31,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SELF = Path(__file__).resolve()
 
 APP_ID = "io.github.nicobm.UdevRuleGenerator"
-MANIFEST = f"{APP_ID}.json"
+MANIFEST = f"{APP_ID}.yml"
 RUNTIME_VERSION = "51"
 RUNTIME_REF = (
     "org.gnome.Platform"
@@ -58,7 +59,7 @@ HELP_TEXT = """\
 # Dentro del toolbox instala lo que falte con dnf.  En distribuciones sin
 # toolbox no toca el sistema: imprime el comando de instalación y sale.
 #
-# El manifiesto usa org.gnome.Platform/Sdk 51 (GTK4 + libadwaita + PyGObject)
+# El manifiesto usa org.gnome.Platform/Sdk 51 (GTK4 + libadwaita)
 # y no necesita dependencias Python externas.  Si la instalación del sistema
 # tiene un remoto Flathub, el runtime y el SDK se instalan ahí para no
 # duplicarlos en la instalación del usuario.  El resultado se exporta a repo/
@@ -130,6 +131,62 @@ def toolbox_has_container(name: str) -> bool:
 
 def run_checked(args: list[str]) -> None:
     subprocess.run(args, check=True)
+
+
+def ensure_rust_toolchain() -> bool:
+    """Instala cargo y las cabeceras GTK en el toolbox si faltan."""
+    needed = not shutil.which("cargo") or not shutil.which("pkg-config")
+    if not needed:
+        probe = subprocess.run(
+            ["pkg-config", "--exists", "gtk4", "libadwaita-1"],
+            check=False,
+        )
+        needed = probe.returncode != 0
+    if not needed:
+        return True
+    if not (in_toolbox() and shutil.which("dnf")):
+        print(
+            "Falta el toolchain de Rust (cargo) o las cabeceras de GTK4.\n"
+            "  sudo dnf install cargo rust gcc pkgconf-pkg-config "
+            "gtk4-devel libadwaita-devel",
+            file=sys.stderr,
+        )
+        return False
+    print("Instalando cargo y las dependencias de compilación en el toolbox...")
+    command = [
+        "dnf",
+        "install",
+        "-y",
+        "cargo",
+        "rust",
+        "gcc",
+        "pkgconf-pkg-config",
+        "gtk4-devel",
+        "libadwaita-devel",
+    ]
+    if os.geteuid() != 0:
+        command = ["sudo", *command]
+    run_checked(command)
+    return shutil.which("cargo") is not None
+
+
+def build_rust(debug: bool) -> None:
+    """Compila el workspace y deja los binarios en ``build-bin/``."""
+    profile = "debug" if debug else "release"
+    print(f"Compilando el port de Rust ({profile})...")
+    args = ["cargo", "build", "--workspace"]
+    if not debug:
+        args.append("--release")
+    run_checked(args)
+
+    output = SCRIPT_DIR / "build-bin"
+    shutil.rmtree(output, ignore_errors=True)
+    output.mkdir(parents=True, exist_ok=True)
+    for name in ("udev-rule-generator", "udev-rule-generator-gui"):
+        source = SCRIPT_DIR / "target" / profile / name
+        if not source.is_file():
+            raise SystemExit(f"error: falta el binario {source}")
+        shutil.copy2(source, output / name)
 
 
 def run_ok(args: list[str]) -> bool:
@@ -290,7 +347,11 @@ def main(argv: list[str]) -> int:
         print(INSTALL_HINT, file=sys.stderr)
         return 1
 
-    # 4. Compilar.
+    # 4. Compilar el Rust y el Flatpak.
+    if not ensure_rust_toolchain():
+        return 1
+    build_rust(with_debug)
+
     shutil.rmtree("build-dir", ignore_errors=True)
     print(f"Compilando {APP_ID} (puede tardar unos minutos)...")
     run_checked(

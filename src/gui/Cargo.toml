@@ -1,0 +1,22 @@
+[package]
+name = "udev-rule-generator-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Interfaz GTK4/libadwaita de udev-rule-generator"
+
+[lib]
+name = "udev_rule_generator_gui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "udev-rule-generator-gui"
+path = "src/main.rs"
+
+[dependencies]
+udev-rule-generator-core.workspace = true
+libc.workspace = true
+indexmap.workspace = true
+gtk = { package = "gtk4", version = "0.9", features = ["v4_10"] }
+libadwaita = { version = "0.7", features = ["v1_5"] }

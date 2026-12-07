@@ -1,7 +1,8 @@
 # udev-rule-generator
 
-A Linux tool written in Python that detects joysticks and gamepads and creates
-udev rules to **enable** them. Each saved device has exactly two states: its
+A Linux tool written in Rust (GTK4/libadwaita) that detects joysticks and
+gamepads and creates udev rules to **enable** them. Each saved device has
+exactly two states: its
 rule is enabled or disabled. The GTK4/libadwaita desktop application is the
 primary interface; the terminal interface exposes the same operations for
 scripting and headless use.
@@ -167,7 +168,7 @@ hidden from the main list.
 - Closes the main window with `Esc`.
 - Automatic language detection for English (US/UK) and Spanish.
 - Flatpak manifest for GNOME 51 and a `build.py` toolbox wrapper.
-- No external Python dependencies for the core.
+- No Python dependencies at runtime: a single Rust workspace builds both front ends.
 
 ## Requirements
 
@@ -178,6 +179,8 @@ The application is distributed as a Flatpak. Building it requires:
 - `flatpak`
 - `flatpak-builder`
 - `org.gnome.Platform//51` and `org.gnome.Sdk//51`
+- Rust (`cargo`), `gcc`, `pkgconf-pkg-config`, `gtk4-devel` and
+  `libadwaita-devel`; the build script installs them inside the Toolbx
 - Toolbx on Fedora Atomic (the build script handles it)
 
 ## Quick start (CLI)
@@ -450,7 +453,7 @@ flatpak run --env=LC_ALL=es_ES.UTF-8 --env=LANG=es_ES.UTF-8 --command=udev-rule-
 The manifest is at the repository root:
 
 ```text
-io.github.nicobm.UdevRuleGenerator.json
+io.github.nicobm.UdevRuleGenerator.yml
 ```
 
 Build and install it with:
@@ -757,7 +760,7 @@ udev-joystick-blacklist archive selects the recommended `after_kernel_4_9`
 variant.
 
 Updating the pinned ZIPs is a maintainer task. Run
-`python3 src/tools/pin_manifest_sources.py` to download the current upstream ZIPs,
+`python3 agent_tools/tools/pin_manifest_sources.py` to download the current upstream ZIPs,
 validate the rules they contain, and rewrite their URLs and checksums in the
 manifest. Only hosts used by the three upstream projects are accepted:
 [GitHub](https://github.com/ValveSoftware/steam-devices/),
@@ -781,7 +784,7 @@ The app never asks for a password directly. When it needs to write to
 pkexec /path/to/privileged-helper /etc/udev/rules.d change install <staged-rule> <name> ...
 ```
 
-The helper lives in `src/core/data/privileged-helper` and only
+The helper lives in `data/privileged-helper` and only
 receives actions and values that the app already validated (rule filenames,
 hexadecimal VID/PID, driver names and USB interfaces). It installs or removes
 rules, applies HID/USB changes, runs `restorecon` when available and reloads
@@ -875,9 +878,31 @@ sudo udevadm trigger
 
 ## Development
 
+The application is a Cargo workspace:
+
 ```bash
-PYTHONPATH=src python3 -m unittest discover -s src/tests -v
-python3 -m compileall -q src/core src/gui
+cargo build --workspace
+cargo test --workspace
+cargo run -p udev-rule-generator -- --list
+cargo run -p udev-rule-generator-gui
+```
+
+Native and local checks (outside Flatpak). They run the CLI with fake host
+commands and compare stdout, stderr, exit code and the saved JSON against the
+expectations recorded from the original implementation:
+
+```bash
+python3 -m pytest agent_tools -q
+```
+
+`agent_tools/tests/` keeps the legacy Python suite as reference; it needs the
+old Python implementation, which is no longer in the repository.
+
+The translation table for the interface text lives in
+`agent_tools/i18n-es-en.json` and is generated into Rust with:
+
+```bash
+python3 agent_tools/tools/gen_i18n.py
 ```
 
 Development-only icon catalog:
@@ -893,38 +918,22 @@ available for future device icon choices.
 Project layout:
 
 ```text
-build.py        # builds and installs the Flatpak
+Cargo.toml      # Cargo workspace
+build.py        # builds the Rust binaries and installs the Flatpak
+io.github.nicobm.UdevRuleGenerator.yml  # Flatpak manifest
+data/           # privileged-helper and GUI data (icons, .desktop, metainfo)
 src/
-  core/          # application logic (formerly udev_rule_generator/)
-    cli.py          # terminal UI and arguments
-    devices.py      # detection and grouping via udevadm/procfs
-    rules.py        # rule generation and validation
-    presets.py      # archive discovery for steam-devices, game-devices, blacklist
-    external.py     # retained user archives and their installed rule names
-    privileged.py   # pkexec, installation, and udev reload
-    installed.py    # reading managed rules
-    known.py        # saved devices and their latest rule
-    backup.py       # .tar.gz export/import of devices and generated rules
-    userconfig.py   # config paths and stable device identity
-    host.py         # host commands or flatpak-spawn --host
-    monitor.py      # udevadm monitor for GUI auto-detection
-    uinput.py       # kernel uinput detection
-    i18n.py         # Spanish/English detection and translations
-    data/privileged-helper
-    udev-rule-generator.py      # Flatpak CLI launcher installed in /app/bin
-    udev-rule-generator-gui.py  # Flatpak GUI launcher installed in /app/bin
-  gui/
-    application.py
-    window.py
-    device_manager.py  # main saved-device list and switches
-    hidden_dialog.py   # restore hidden saved devices
-    installed_dialog.py
-    data/           # .desktop, metainfo, and icons
-  tools/
-    pin_manifest_sources.py
-  tests/
-docs/           # demo recording
+  core/         # udev-rule-generator-core: detection, rules, presets, backup…
+  cli/          # udev-rule-generator: terminal interface
+  gui/          # udev-rule-generator-gui: GTK4/libadwaita interface
+agent_tools/    # native tests, recorded expectations and maintainer tools
+docs/           # demo recording and port notes (docs/port)
 ```
+
+The Rust unit tests mirror the original suite. `agent_tools/test_build.py`
+runs the CLI with fake host commands and compares stdout, stderr, exit code
+and the saved JSON against `agent_tools/golden/cli.json`, recorded from the
+original implementation before it was removed from the repository.
 
 The core tests use `udevadm` and `/proc` fixtures and do not require hardware
 or root permissions.

@@ -1,0 +1,446 @@
+{
+  "test_alias_flow::0": {
+    "argv": [
+      "--alias",
+      "045e:0b12",
+      "Joystick rojo"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "Alias guardado: spice vdagent tablet → Joystick rojo\n"
+  },
+  "test_alias_flow::1": {
+    "argv": [
+      "--known"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "No hay dispositivos guardados.  Instalá una regla para un mando y va a aparecer acá.\n"
+  },
+  "test_alias_flow::2": {
+    "argv": [
+      "--unalias",
+      "Joystick rojo"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "Alias eliminado: spice vdagent tablet\n"
+  },
+  "test_alias_flow::3": {
+    "argv": [
+      "--known",
+      "--json"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "[]"
+  },
+  "test_conflicts::0": {
+    "argv": [
+      "--gui",
+      "--list"
+    ],
+    "rc": 2,
+    "stderr": "uso: udev-rule-generator [-h] [--version] [--gui] [--list] [--json]\n                         [--device ID] [--presets [SELECCIÓN]] [--installed]\n                         [--export ARCHIVO.tar.gz] [--import ARCHIVO.tar.gz]\n                         [--known] [--enable-known ID] [--disable-known ID]\n                         [--hide-known ID] [--unhide-known ID]\n                         [--alias ID ALIAS] [--unalias ID]\n                         [--remove ARCHIVO.rules] [--dry-run] [--yes]\nudev-rule-generator: error: --gui no se puede combinar con otras opciones.",
+    "stdout": ""
+  },
+  "test_conflicts::1": {
+    "argv": [
+      "--export",
+      "x.tar.gz",
+      "--list"
+    ],
+    "rc": 2,
+    "stderr": "uso: udev-rule-generator [-h] [--version] [--gui] [--list] [--json]\n                         [--device ID] [--presets [SELECCIÓN]] [--installed]\n                         [--export ARCHIVO.tar.gz] [--import ARCHIVO.tar.gz]\n                         [--known] [--enable-known ID] [--disable-known ID]\n                         [--hide-known ID] [--unhide-known ID]\n                         [--alias ID ALIAS] [--unalias ID]\n                         [--remove ARCHIVO.rules] [--dry-run] [--yes]\nudev-rule-generator: error: --export y --import no se combinan con otras acciones.",
+    "stdout": ""
+  },
+  "test_conflicts::2": {
+    "argv": [
+      "--alias",
+      "a",
+      "b",
+      "--unalias",
+      "a"
+    ],
+    "rc": 2,
+    "stderr": "uso: udev-rule-generator [-h] [--version] [--gui] [--list] [--json]\n                         [--device ID] [--presets [SELECCIÓN]] [--installed]\n                         [--export ARCHIVO.tar.gz] [--import ARCHIVO.tar.gz]\n                         [--known] [--enable-known ID] [--disable-known ID]\n                         [--hide-known ID] [--unhide-known ID]\n                         [--alias ID ALIAS] [--unalias ID]\n                         [--remove ARCHIVO.rules] [--dry-run] [--yes]\nudev-rule-generator: error: --alias y --unalias no se pueden combinar.",
+    "stdout": ""
+  },
+  "test_conflicts::3": {
+    "argv": [
+      "--enable-known",
+      "a",
+      "--disable-known",
+      "b"
+    ],
+    "rc": 2,
+    "stderr": "uso: udev-rule-generator [-h] [--version] [--gui] [--list] [--json]\n                         [--device ID] [--presets [SELECCIÓN]] [--installed]\n                         [--export ARCHIVO.tar.gz] [--import ARCHIVO.tar.gz]\n                         [--known] [--enable-known ID] [--disable-known ID]\n                         [--hide-known ID] [--unhide-known ID]\n                         [--alias ID ALIAS] [--unalias ID]\n                         [--remove ARCHIVO.rules] [--dry-run] [--yes]\nudev-rule-generator: error: --enable-known, --disable-known, --hide-known y --unhide-known no se pueden combinar.",
+    "stdout": ""
+  },
+  "test_device_by_vid_pid_dry_run::0": {
+    "argv": [
+      "--device",
+      "045e:0b12",
+      "--dry-run"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "spice vdagent tablet\nUSB · 045e:0b12 · Microsoft Microsoft Xbox Series S|X Controller\n\nVista previa: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n────────────────────────────────────────────────────────────────────────\n# Generado por udev-rule-generator 1.19.0\n\n# Dispositivo: spice vdagent tablet\nACTION!=\"remove\", SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEMS==\"input\", ATTRS{name}==\"spice vdagent tablet\", ENV{ID_INPUT_JOYSTICK}=\"1\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\n────────────────────────────────────────────────────────────────────────\nModo --dry-run: no se escribió nada.\n"
+  },
+  "test_device_dry_run::0": {
+    "argv": [
+      "--device",
+      "1",
+      "--dry-run"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "spice vdagent tablet\nUSB · 045e:0b12 · Microsoft Microsoft Xbox Series S|X Controller\n\nVista previa: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n────────────────────────────────────────────────────────────────────────\n# Generado por udev-rule-generator 1.19.0\n\n# Dispositivo: spice vdagent tablet\nACTION!=\"remove\", SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEMS==\"input\", ATTRS{name}==\"spice vdagent tablet\", ENV{ID_INPUT_JOYSTICK}=\"1\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\n────────────────────────────────────────────────────────────────────────\nModo --dry-run: no se escribió nada.\n"
+  },
+  "test_device_install_with_fake_pkexec::0": {
+    "argv": [
+      "--device",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "spice vdagent tablet\nUSB · 045e:0b12 · Microsoft Microsoft Xbox Series S|X Controller\n\nVista previa: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n────────────────────────────────────────────────────────────────────────\n# Generado por udev-rule-generator 1.19.0\n\n# Dispositivo: spice vdagent tablet\nACTION!=\"remove\", SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEMS==\"input\", ATTRS{name}==\"spice vdagent tablet\", ENV{ID_INPUT_JOYSTICK}=\"1\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\n────────────────────────────────────────────────────────────────────────\nSe abrirá el diálogo de autenticación de polkit/GNOME...\n✓ Instalada: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n  Instalada con autenticación de polkit.\n  Reglas recargadas con udevadm.\n"
+  },
+  "test_device_install_with_fake_pkexec::1": {
+    "argv": [
+      "--known"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "   1) spice vdagent tablet\n      USB · 045e:0b12 · Desactivada\n      10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n      045e|0b12|spice vdagent tablet|303937303630303036303035\n"
+  },
+  "test_device_install_with_fake_pkexec::2": {
+    "argv": [
+      "--known",
+      "--json"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "[\n  {\n    \"id\": \"045e|0b12|spice vdagent tablet|303937303630303036303035\",\n    \"name\": \"spice vdagent tablet\",\n    \"vendor\": \"Microsoft\",\n    \"model\": \"Microsoft Xbox Series S|X Controller\",\n    \"vendor_id\": \"045e\",\n    \"product_id\": \"0b12\",\n    \"bus\": \"usb\",\n    \"serial\": \"303937303630303036303035\",\n    \"input_names\": [\n      \"spice vdagent tablet\"\n    ],\n    \"action\": \"allow\",\n    \"filename\": \"10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\",\n    \"content\": \"# Generado por udev-rule-generator 1.19.0\\n\\n# Dispositivo: spice vdagent tablet\\nACTION!=\\\"remove\\\", SUBSYSTEM==\\\"usb\\\", ATTRS{idVendor}==\\\"045e\\\", ATTRS{idProduct}==\\\"0b12\\\", MODE=\\\"0660\\\", TAG+=\\\"uaccess\\\"\\nACTION!=\\\"remove\\\", SUBSYSTEMS==\\\"input\\\", ATTRS{name}==\\\"spice vdagent tablet\\\", ENV{ID_INPUT_JOYSTICK}=\\\"1\\\", MODE=\\\"0660\\\", TAG+=\\\"uaccess\\\"\\nACTION!=\\\"remove\\\", SUBSYSTEM==\\\"hidraw\\\", ATTRS{idVendor}==\\\"045e\\\", ATTRS{idProduct}==\\\"0b12\\\", MODE=\\\"0660\\\", TAG+=\\\"uaccess\\\"\\n\",\n    \"sha256\": \"74f79acacba8560f05d5eeaa5df4f628f1091ad43a59bae8b65b0046af3d7820\",\n    \"active\": false,\n    \"updated_at\": \"<ts>\",\n    \"hidden\": false,\n    \"ignorable\": false,\n    \"ignored\": false,\n    \"hid_driver\": \"\",\n    \"usb_path\": \"1-2\",\n    \"alias\": \"\"\n  }\n]"
+  },
+  "test_device_unknown::0": {
+    "argv": [
+      "--device",
+      "no-existe",
+      "--dry-run"
+    ],
+    "rc": 1,
+    "stderr": "error: No se encontró un único joystick que coincida con 'no-existe'. Usá --list para ver los disponibles.",
+    "stdout": ""
+  },
+  "test_export_and_import::0": {
+    "argv": [
+      "--device",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "spice vdagent tablet\nUSB · 045e:0b12 · Microsoft Microsoft Xbox Series S|X Controller\n\nVista previa: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n────────────────────────────────────────────────────────────────────────\n# Generado por udev-rule-generator 1.19.0\n\n# Dispositivo: spice vdagent tablet\nACTION!=\"remove\", SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEMS==\"input\", ATTRS{name}==\"spice vdagent tablet\", ENV{ID_INPUT_JOYSTICK}=\"1\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\n────────────────────────────────────────────────────────────────────────\nSe abrirá el diálogo de autenticación de polkit/GNOME...\n✓ Instalada: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n  Instalada con autenticación de polkit.\n  Reglas recargadas con udevadm.\n"
+  },
+  "test_export_and_import::1": {
+    "argv": [
+      "--export",
+      "/tmp/pytest-of-vm/pytest-21/test_export_and_import0/backup.tar.gz"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "Copia de seguridad exportada: backup.tar.gz\n1 dispositivos, 0 alias y 0 reglas\n"
+  },
+  "test_export_and_import::2": {
+    "argv": [
+      "--import",
+      "/tmp/pytest-of-vm/pytest-21/test_export_and_import0/backup.tar.gz",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "Datos importados: 1 dispositivos y 0 alias. Ninguna regla fue activada.\n"
+  },
+  "test_export_and_import::3": {
+    "argv": [
+      "--known",
+      "--json"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "[\n  {\n    \"id\": \"045e|0b12|spice vdagent tablet|303937303630303036303035\",\n    \"name\": \"spice vdagent tablet\",\n    \"vendor\": \"Microsoft\",\n    \"model\": \"Microsoft Xbox Series S|X Controller\",\n    \"vendor_id\": \"045e\",\n    \"product_id\": \"0b12\",\n    \"bus\": \"usb\",\n    \"serial\": \"303937303630303036303035\",\n    \"input_names\": [\n      \"spice vdagent tablet\"\n    ],\n    \"action\": \"allow\",\n    \"filename\": \"10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\",\n    \"content\": \"# Generado por udev-rule-generator 1.19.0\\n\\n# Dispositivo: spice vdagent tablet\\nACTION!=\\\"remove\\\", SUBSYSTEM==\\\"usb\\\", ATTRS{idVendor}==\\\"045e\\\", ATTRS{idProduct}==\\\"0b12\\\", MODE=\\\"0660\\\", TAG+=\\\"uaccess\\\"\\nACTION!=\\\"remove\\\", SUBSYSTEMS==\\\"input\\\", ATTRS{name}==\\\"spice vdagent tablet\\\", ENV{ID_INPUT_JOYSTICK}=\\\"1\\\", MODE=\\\"0660\\\", TAG+=\\\"uaccess\\\"\\nACTION!=\\\"remove\\\", SUBSYSTEM==\\\"hidraw\\\", ATTRS{idVendor}==\\\"045e\\\", ATTRS{idProduct}==\\\"0b12\\\", MODE=\\\"0660\\\", TAG+=\\\"uaccess\\\"\\n\",\n    \"sha256\": \"74f79acacba8560f05d5eeaa5df4f628f1091ad43a59bae8b65b0046af3d7820\",\n    \"active\": false,\n    \"updated_at\": \"<ts>\",\n    \"hidden\": false,\n    \"ignorable\": false,\n    \"ignored\": false,\n    \"hid_driver\": \"\",\n    \"usb_path\": \"1-2\",\n    \"alias\": \"\"\n  }\n]"
+  },
+  "test_help_english::0": {
+    "argv": [
+      "--help"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "usage: udev-rule-generator [-h] [--version] [--gui] [--list] [--json]\n                           [--device ID] [--presets [SELECTION]] [--installed]\n                           [--export FILE.tar.gz] [--import FILE.tar.gz]\n                           [--known] [--enable-known ID] [--disable-known ID]\n                           [--hide-known ID] [--unhide-known ID]\n                           [--alias ID ALIAS] [--unalias ID]\n                           [--remove FILE.rules] [--dry-run] [--yes]\n\nCreate udev rules to enable joysticks.  With no arguments it opens the interactive menu; use --gui for the graphical interface.\n\noptions:\n  -h, --help            show this help message and exit\n  --version             show program's version number and exit\n  --gui                 open the GTK4/libadwaita graphical interface\n  --list                list detected and saved joysticks and exit\n  --json                JSON output for --list, --installed or --known\n  --device ID           index, VID:PID or part of the joystick name; installs\n                        its enable rule\n  --presets [SELECTION]\n                        install steam-devices, game-devices-udev, udev-\n                        joystick-blacklist, or all\n  --installed           list the rules installed by this application\n  --export FILE.tar.gz  export devices, aliases, and generated rules\n  --import FILE.tar.gz  import a .tar.gz backup\n  --known               list saved devices\n  --enable-known ID     enable the saved rule for a device\n  --disable-known ID    disable the saved rule for a device\n  --hide-known ID       hide a saved device\n  --unhide-known ID     show a hidden device again\n  --alias ID ALIAS      assign an alias to a connected or saved device\n  --unalias ID          remove a device alias\n  --remove FILE.rules   remove a managed rule (can be repeated)\n  --dry-run             show rules without installing\n  --yes, -y             do not ask for confirmation before calling pkexec\n\nExamples:\n  udev-rule-generator --gui\n  udev-rule-generator --list\n  udev-rule-generator --device 1 --dry-run\n  udev-rule-generator --device 045e:02fd --yes\n  udev-rule-generator --presets steam\n  udev-rule-generator --installed\n  udev-rule-generator --known\n  udev-rule-generator --disable-known 045e:02fd --yes\n\nProject: https://github.com/nicobm/udev-rule-generator\nIssues: https://github.com/nicobm/udev-rule-generator/issues\n"
+  },
+  "test_help_spanish::0": {
+    "argv": [
+      "--help"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "uso: udev-rule-generator [-h] [--version] [--gui] [--list] [--json]\n                         [--device ID] [--presets [SELECCIÓN]] [--installed]\n                         [--export ARCHIVO.tar.gz] [--import ARCHIVO.tar.gz]\n                         [--known] [--enable-known ID] [--disable-known ID]\n                         [--hide-known ID] [--unhide-known ID]\n                         [--alias ID ALIAS] [--unalias ID]\n                         [--remove ARCHIVO.rules] [--dry-run] [--yes]\n\nCrea reglas udev para habilitar joysticks.  Sin argumentos abre el menú interactivo; con --gui abre la interfaz gráfica.\n\nopciones:\n  -h, --help            muestra esta ayuda y sale\n  --version             muestra la versión y sale\n  --gui                 abre la interfaz gráfica GTK4/libadwaita\n  --list                lista los joysticks detectados y guardados y sale\n  --json                salida JSON para --list, --installed o --known\n  --device ID           índice, VID:PID o parte del nombre del joystick;\n                        instala su regla de habilitación\n  --presets [SELECCIÓN]\n                        instala steam-devices, game-devices-udev, udev-\n                        joystick-blacklist o all\n  --installed           lista las reglas instaladas por esta aplicación\n  --export ARCHIVO.tar.gz\n                        exporta dispositivos, alias y reglas generadas\n  --import ARCHIVO.tar.gz\n                        importa una copia de seguridad .tar.gz\n  --known               lista los dispositivos guardados\n  --enable-known ID     activa la regla guardada de un dispositivo\n  --disable-known ID    desactiva la regla guardada de un dispositivo\n  --hide-known ID       oculta un dispositivo guardado\n  --unhide-known ID     vuelve a mostrar un dispositivo oculto\n  --alias ID ALIAS      asigna un alias a un dispositivo conectado o guardado\n  --unalias ID          elimina el alias de un dispositivo\n  --remove ARCHIVO.rules\n                        elimina una regla administrada (se puede repetir)\n  --dry-run             muestra las reglas sin instalarlas\n  --yes, -y             no pide confirmación antes de llamar a pkexec\n\nEjemplos:\n  udev-rule-generator --gui\n  udev-rule-generator --list\n  udev-rule-generator --device 1 --dry-run\n  udev-rule-generator --device 045e:02fd --yes\n  udev-rule-generator --presets steam\n  udev-rule-generator --installed\n  udev-rule-generator --known\n  udev-rule-generator --disable-known 045e:02fd --yes\n\nProyecto: https://github.com/nicobm/udev-rule-generator\nProblemas: https://github.com/nicobm/udev-rule-generator/issues\n"
+  },
+  "test_hide_and_unhide::0": {
+    "argv": [
+      "--device",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "spice vdagent tablet\nUSB · 045e:0b12 · Microsoft Microsoft Xbox Series S|X Controller\n\nVista previa: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n────────────────────────────────────────────────────────────────────────\n# Generado por udev-rule-generator 1.19.0\n\n# Dispositivo: spice vdagent tablet\nACTION!=\"remove\", SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEMS==\"input\", ATTRS{name}==\"spice vdagent tablet\", ENV{ID_INPUT_JOYSTICK}=\"1\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\n────────────────────────────────────────────────────────────────────────\nSe abrirá el diálogo de autenticación de polkit/GNOME...\n✓ Instalada: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n  Instalada con autenticación de polkit.\n  Reglas recargadas con udevadm.\n"
+  },
+  "test_hide_and_unhide::1": {
+    "argv": [
+      "--hide-known",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "Dispositivo oculto: spice vdagent tablet\n"
+  },
+  "test_hide_and_unhide::2": {
+    "argv": [
+      "--known"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "   1) spice vdagent tablet\n      USB · 045e:0b12 · Oculto · Desactivada\n      10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n      045e|0b12|spice vdagent tablet|303937303630303036303035\n"
+  },
+  "test_hide_and_unhide::3": {
+    "argv": [
+      "--unhide-known",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "Dispositivo desocultado: spice vdagent tablet\n"
+  },
+  "test_hide_and_unhide::4": {
+    "argv": [
+      "--known"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "   1) spice vdagent tablet\n      USB · 045e:0b12 · Desactivada\n      10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n      045e|0b12|spice vdagent tablet|303937303630303036303035\n"
+  },
+  "test_import_invalid_archive::0": {
+    "argv": [
+      "--import",
+      "/tmp/pytest-of-vm/pytest-21/test_import_invalid_archive0/roto.tar.gz",
+      "--yes"
+    ],
+    "rc": 1,
+    "stderr": "error: El archivo de copia de seguridad no es válido.",
+    "stdout": ""
+  },
+  "test_installed_empty::0": {
+    "argv": [
+      "--installed"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "No hay reglas administradas por esta aplicación.\n"
+  },
+  "test_json_devices_roundtrip::0": {
+    "argv": [
+      "--device",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "spice vdagent tablet\nUSB · 045e:0b12 · Microsoft Microsoft Xbox Series S|X Controller\n\nVista previa: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n────────────────────────────────────────────────────────────────────────\n# Generado por udev-rule-generator 1.19.0\n\n# Dispositivo: spice vdagent tablet\nACTION!=\"remove\", SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEMS==\"input\", ATTRS{name}==\"spice vdagent tablet\", ENV{ID_INPUT_JOYSTICK}=\"1\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\n────────────────────────────────────────────────────────────────────────\nSe abrirá el diálogo de autenticación de polkit/GNOME...\n✓ Instalada: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n  Instalada con autenticación de polkit.\n  Reglas recargadas con udevadm.\n"
+  },
+  "test_json_devices_roundtrip::1": {
+    "argv": [
+      "--known",
+      "--json"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "[\n  {\n    \"id\": \"045e|0b12|spice vdagent tablet|303937303630303036303035\",\n    \"name\": \"spice vdagent tablet\",\n    \"vendor\": \"Microsoft\",\n    \"model\": \"Microsoft Xbox Series S|X Controller\",\n    \"vendor_id\": \"045e\",\n    \"product_id\": \"0b12\",\n    \"bus\": \"usb\",\n    \"serial\": \"303937303630303036303035\",\n    \"input_names\": [\n      \"spice vdagent tablet\"\n    ],\n    \"action\": \"allow\",\n    \"filename\": \"10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\",\n    \"content\": \"# Generado por udev-rule-generator 1.19.0\\n\\n# Dispositivo: spice vdagent tablet\\nACTION!=\\\"remove\\\", SUBSYSTEM==\\\"usb\\\", ATTRS{idVendor}==\\\"045e\\\", ATTRS{idProduct}==\\\"0b12\\\", MODE=\\\"0660\\\", TAG+=\\\"uaccess\\\"\\nACTION!=\\\"remove\\\", SUBSYSTEMS==\\\"input\\\", ATTRS{name}==\\\"spice vdagent tablet\\\", ENV{ID_INPUT_JOYSTICK}=\\\"1\\\", MODE=\\\"0660\\\", TAG+=\\\"uaccess\\\"\\nACTION!=\\\"remove\\\", SUBSYSTEM==\\\"hidraw\\\", ATTRS{idVendor}==\\\"045e\\\", ATTRS{idProduct}==\\\"0b12\\\", MODE=\\\"0660\\\", TAG+=\\\"uaccess\\\"\\n\",\n    \"sha256\": \"74f79acacba8560f05d5eeaa5df4f628f1091ad43a59bae8b65b0046af3d7820\",\n    \"active\": false,\n    \"updated_at\": \"<ts>\",\n    \"hidden\": false,\n    \"ignorable\": false,\n    \"ignored\": false,\n    \"hid_driver\": \"\",\n    \"usb_path\": \"1-2\",\n    \"alias\": \"\"\n  }\n]"
+  },
+  "test_known_actions_dry_run::0": {
+    "argv": [
+      "--device",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "spice vdagent tablet\nUSB · 045e:0b12 · Microsoft Microsoft Xbox Series S|X Controller\n\nVista previa: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n────────────────────────────────────────────────────────────────────────\n# Generado por udev-rule-generator 1.19.0\n\n# Dispositivo: spice vdagent tablet\nACTION!=\"remove\", SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEMS==\"input\", ATTRS{name}==\"spice vdagent tablet\", ENV{ID_INPUT_JOYSTICK}=\"1\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\n────────────────────────────────────────────────────────────────────────\nSe abrirá el diálogo de autenticación de polkit/GNOME...\n✓ Instalada: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n  Instalada con autenticación de polkit.\n  Reglas recargadas con udevadm.\n"
+  },
+  "test_known_actions_dry_run::1": {
+    "argv": [
+      "--disable-known",
+      "1",
+      "--dry-run"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "La regla de spice vdagent tablet ya está desactivada.\n"
+  },
+  "test_known_actions_dry_run::2": {
+    "argv": [
+      "--hide-known",
+      "1",
+      "--dry-run"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "Se ocultaría el dispositivo spice vdagent tablet.\nModo --dry-run: no se escribió nada.\n"
+  },
+  "test_known_actions_dry_run::3": {
+    "argv": [
+      "--enable-known",
+      "1",
+      "--dry-run"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "\nVista previa: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n────────────────────────────────────────────────────────────────────────\n# Generado por udev-rule-generator 1.19.0\n\n# Dispositivo: spice vdagent tablet\nACTION!=\"remove\", SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEMS==\"input\", ATTRS{name}==\"spice vdagent tablet\", ENV{ID_INPUT_JOYSTICK}=\"1\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\n────────────────────────────────────────────────────────────────────────\nModo --dry-run: no se escribió nada.\n"
+  },
+  "test_known_disable_enable::0": {
+    "argv": [
+      "--device",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "spice vdagent tablet\nUSB · 045e:0b12 · Microsoft Microsoft Xbox Series S|X Controller\n\nVista previa: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n────────────────────────────────────────────────────────────────────────\n# Generado por udev-rule-generator 1.19.0\n\n# Dispositivo: spice vdagent tablet\nACTION!=\"remove\", SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEMS==\"input\", ATTRS{name}==\"spice vdagent tablet\", ENV{ID_INPUT_JOYSTICK}=\"1\", MODE=\"0660\", TAG+=\"uaccess\"\nACTION!=\"remove\", SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"045e\", ATTRS{idProduct}==\"0b12\", MODE=\"0660\", TAG+=\"uaccess\"\n────────────────────────────────────────────────────────────────────────\nSe abrirá el diálogo de autenticación de polkit/GNOME...\n✓ Instalada: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n  Instalada con autenticación de polkit.\n  Reglas recargadas con udevadm.\n"
+  },
+  "test_known_disable_enable::1": {
+    "argv": [
+      "--disable-known",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "La regla de spice vdagent tablet ya está desactivada.\n"
+  },
+  "test_known_disable_enable::2": {
+    "argv": [
+      "--known"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "   1) spice vdagent tablet\n      USB · 045e:0b12 · Desactivada\n      10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n      045e|0b12|spice vdagent tablet|303937303630303036303035\n"
+  },
+  "test_known_disable_enable::3": {
+    "argv": [
+      "--enable-known",
+      "1",
+      "--yes"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "✓ Instalada: /etc/udev/rules.d/10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n  Instalada con autenticación de polkit.\n  Reglas recargadas con udevadm.\n"
+  },
+  "test_known_disable_enable::4": {
+    "argv": [
+      "--known"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "   1) spice vdagent tablet\n      USB · 045e:0b12 · Desactivada\n      10-udev-rule-generator-gamepad-045e-0b12-spice-vdagent-tablet.rules\n      045e|0b12|spice vdagent tablet|303937303630303036303035\n"
+  },
+  "test_known_empty::0": {
+    "argv": [
+      "--known"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "No hay dispositivos guardados.  Instalá una regla para un mando y va a aparecer acá.\n"
+  },
+  "test_known_json_empty::0": {
+    "argv": [
+      "--known",
+      "--json"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "[]"
+  },
+  "test_list::0": {
+    "argv": [
+      "--list"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "   1) spice vdagent tablet\n      USB · 045e:0b12 · serial 303937303630303036303035 · Conectado · sin regla guardada · Deshabilitada\n      /dev/input/js0\n   2) DualSense Wireless Controller\n      Bluetooth · 054c:0ce6 · serial Sony_Interactive_Entertainment_DualSense_Wireless_Controller · Conectado · sin regla guardada · Deshabilitada\n      /dev/input/js1\n"
+  },
+  "test_list_json::0": {
+    "argv": [
+      "--list",
+      "--json"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "[\n  {\n    \"name\": \"spice vdagent tablet\",\n    \"vendor\": \"Microsoft\",\n    \"model\": \"Microsoft Xbox Series S|X Controller\",\n    \"vendor_id\": \"045e\",\n    \"product_id\": \"0b12\",\n    \"identifier\": \"045e:0b12\",\n    \"serial\": \"303937303630303036303035\",\n    \"bus\": \"usb\",\n    \"bus_label\": \"USB\",\n    \"devpaths\": [\n      \"/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0/input/input30/event30\",\n      \"/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0/input/input30/js0\"\n    ],\n    \"event_devices\": [\n      \"/dev/input/event30\"\n    ],\n    \"js_devices\": [\n      \"/dev/input/js0\"\n    ],\n    \"input_names\": [\n      \"spice vdagent tablet\"\n    ],\n    \"is_usb\": true,\n    \"is_bluetooth\": false,\n    \"connected\": true,\n    \"saved\": false,\n    \"hidden\": false,\n    \"active\": false,\n    \"filename\": \"\",\n    \"alias\": \"\"\n  },\n  {\n    \"name\": \"DualSense Wireless Controller\",\n    \"vendor\": \"Sony\",\n    \"model\": \"DualSense Wireless Controller\",\n    \"vendor_id\": \"054c\",\n    \"product_id\": \"0ce6\",\n    \"identifier\": \"054c:0ce6\",\n    \"serial\": \"Sony_Interactive_Entertainment_DualSense_Wireless_Controller\",\n    \"bus\": \"bluetooth\",\n    \"bus_label\": \"Bluetooth\",\n    \"devpaths\": [\n      \"/devices/pci0000:00/0000:00:14.0/usb1/1-3/1-3:1.0/bluetooth/hci0/hci0:11/input/input40/event40\",\n      \"/devices/pci0000:00/0000:00:14.0/usb1/1-3/1-3:1.0/bluetooth/hci0/hci0:11/input/input40/js1\"\n    ],\n    \"event_devices\": [\n      \"/dev/input/event40\"\n    ],\n    \"js_devices\": [\n      \"/dev/input/js1\"\n    ],\n    \"input_names\": [],\n    \"is_usb\": false,\n    \"is_bluetooth\": true,\n    \"connected\": true,\n    \"saved\": false,\n    \"hidden\": false,\n    \"active\": false,\n    \"filename\": \"\",\n    \"alias\": \"\"\n  }\n]"
+  },
+  "test_no_arguments_non_interactive::0": {
+    "argv": [],
+    "rc": 2,
+    "stderr": "",
+    "stdout": "uso: udev-rule-generator [-h] [--version] [--gui] [--list] [--json]\n                         [--device ID] [--presets [SELECCIÓN]] [--installed]\n                         [--export ARCHIVO.tar.gz] [--import ARCHIVO.tar.gz]\n                         [--known] [--enable-known ID] [--disable-known ID]\n                         [--hide-known ID] [--unhide-known ID]\n                         [--alias ID ALIAS] [--unalias ID]\n                         [--remove ARCHIVO.rules] [--dry-run] [--yes]\n\nCrea reglas udev para habilitar joysticks.  Sin argumentos abre el menú interactivo; con --gui abre la interfaz gráfica.\n\nopciones:\n  -h, --help            muestra esta ayuda y sale\n  --version             muestra la versión y sale\n  --gui                 abre la interfaz gráfica GTK4/libadwaita\n  --list                lista los joysticks detectados y guardados y sale\n  --json                salida JSON para --list, --installed o --known\n  --device ID           índice, VID:PID o parte del nombre del joystick;\n                        instala su regla de habilitación\n  --presets [SELECCIÓN]\n                        instala steam-devices, game-devices-udev, udev-\n                        joystick-blacklist o all\n  --installed           lista las reglas instaladas por esta aplicación\n  --export ARCHIVO.tar.gz\n                        exporta dispositivos, alias y reglas generadas\n  --import ARCHIVO.tar.gz\n                        importa una copia de seguridad .tar.gz\n  --known               lista los dispositivos guardados\n  --enable-known ID     activa la regla guardada de un dispositivo\n  --disable-known ID    desactiva la regla guardada de un dispositivo\n  --hide-known ID       oculta un dispositivo guardado\n  --unhide-known ID     vuelve a mostrar un dispositivo oculto\n  --alias ID ALIAS      asigna un alias a un dispositivo conectado o guardado\n  --unalias ID          elimina el alias de un dispositivo\n  --remove ARCHIVO.rules\n                        elimina una regla administrada (se puede repetir)\n  --dry-run             muestra las reglas sin instalarlas\n  --yes, -y             no pide confirmación antes de llamar a pkexec\n\nEjemplos:\n  udev-rule-generator --gui\n  udev-rule-generator --list\n  udev-rule-generator --device 1 --dry-run\n  udev-rule-generator --device 045e:02fd --yes\n  udev-rule-generator --presets steam\n  udev-rule-generator --installed\n  udev-rule-generator --known\n  udev-rule-generator --disable-known 045e:02fd --yes\n\nProyecto: https://github.com/nicobm/udev-rule-generator\nProblemas: https://github.com/nicobm/udev-rule-generator/issues\n"
+  },
+  "test_presets_invalid_selection::0": {
+    "argv": [
+      "--presets",
+      "nope",
+      "--yes"
+    ],
+    "rc": 1,
+    "stderr": "error: Selección no válida: 'nope'. Usá steam, game-devices-udev, udev-joystick-blacklist o all.",
+    "stdout": ""
+  },
+  "test_presets_missing_archive::0": {
+    "argv": [
+      "--presets",
+      "steam",
+      "--dry-run"
+    ],
+    "rc": 1,
+    "stderr": "error: No se pudo leer el archivo incluido steam-devices.zip: No such file or directory",
+    "stdout": "\nSe instalarán:\n  · steam-devices  (steam-devices.zip)\nPreparando las reglas incluidas en la aplicación…\n"
+  },
+  "test_remove_missing_rule::0": {
+    "argv": [
+      "--remove",
+      "10-no-existe.rules",
+      "--yes"
+    ],
+    "rc": 1,
+    "stderr": "error: No se encontraron reglas administradas por esta aplicación: 10-no-existe.rules",
+    "stdout": ""
+  },
+  "test_unknown_option::0": {
+    "argv": [
+      "--nope"
+    ],
+    "rc": 2,
+    "stderr": "uso: udev-rule-generator [-h] [--version] [--gui] [--list] [--json]\n                         [--device ID] [--presets [SELECCIÓN]] [--installed]\n                         [--export ARCHIVO.tar.gz] [--import ARCHIVO.tar.gz]\n                         [--known] [--enable-known ID] [--disable-known ID]\n                         [--hide-known ID] [--unhide-known ID]\n                         [--alias ID ALIAS] [--unalias ID]\n                         [--remove ARCHIVO.rules] [--dry-run] [--yes]\nudev-rule-generator: error: argumentos no reconocidos: --nope",
+    "stdout": ""
+  },
+  "test_version::0": {
+    "argv": [
+      "--version"
+    ],
+    "rc": 0,
+    "stderr": "",
+    "stdout": "udev-rule-generator 1.19.0\n"
+  }
+}

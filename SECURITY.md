@@ -24,7 +24,7 @@ regulares y listas blancas (`VID`/`PID` hexadecimales, nombres de driver,
 interfaces USB y nombres de archivo de regla).
 
 La operación privilegiada que requiere varios pasos se concentra en
-`src/core/data/privileged-helper`, un script POSIX estático. La
+`data/privileged-helper`, un script POSIX estático. La
 aplicación no construye shell en tiempo de ejecución: le pasa acciones ya
 validadas (`install`, `remove`, `hid-bind`, `hid-unbind`, `usb-rebind`) y el
 script las ejecuta con variables entrecomilladas. El script se prepara en un
