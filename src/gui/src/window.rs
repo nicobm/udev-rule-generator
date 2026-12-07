@@ -1656,13 +1656,19 @@ fn set_all_pending(ui: &Rc<Ui>, active: bool) {
         ("game-devices-udev", &ui.gdu_toggle, true),
         ("udev-joystick-blacklist", &ui.blacklist_toggle, true),
     ] {
-        match preset_pending(toggle.is_active(), active, available) {
-            Some(value) => {
-                state.pending.presets.insert(id.to_string(), value);
+        if active {
+            match preset_pending(toggle.is_active(), true, available) {
+                Some(value) => {
+                    state.pending.presets.insert(id.to_string(), value);
+                }
+                None => {
+                    state.pending.presets.shift_remove(id);
+                }
             }
-            None => {
-                state.pending.presets.shift_remove(id);
-            }
+        } else {
+            // Apagar el maestro siempre es autoritativo: aunque el estado
+            // visible quedara desincronizado, la regla externa se apaga.
+            state.pending.presets.insert(id.to_string(), false);
         }
     }
     // Interruptores de Ignorados: ON deshabilita y libera el nodo js.
@@ -1710,6 +1716,16 @@ fn set_all_pending(ui: &Rc<Ui>, active: bool) {
     // maestro de inmediato.
     let rules = ui.state.borrow().installed.clone();
     ui.update_preset_switches(&rules);
+    if !active {
+        // Quitar los "false" que no cambian nada (no hay reglas instaladas).
+        let mut state = ui.state.borrow_mut();
+        let counts = state.preset_counts.clone();
+        for (id, (count, _total)) in counts {
+            if count == 0 && state.pending.presets.get(&id) == Some(&false) {
+                state.pending.presets.shift_remove(&id);
+            }
+        }
+    }
     update_pending_ui(ui);
 }
 
