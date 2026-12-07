@@ -906,9 +906,26 @@ impl Ui {
                 .build();
             row.set_activatable(false);
             row.add_css_class("device-card");
+            if ignored {
+                row.add_css_class("ignored-disabled");
+                let badge = gtk::Label::new(Some(&tr!("Ignorado")));
+                badge.add_css_class("device-badge");
+                badge.add_css_class("device-badge-disabled");
+                badge.set_valign(gtk::Align::Center);
+                badge.set_tooltip_text(Some(&tr!(
+                    "El driver HID está desvinculado y el nodo js está liberado."
+                )));
+                row.add_suffix(&badge);
+            }
             let switch = gtk::Switch::new();
             switch.set_valign(gtk::Align::Center);
             switch.set_active(ignored);
+            let switch_tooltip = if ignored {
+                tr!("Volver a habilitar y recuperar el nodo js")
+            } else {
+                tr!("Deshabilitar y liberar el nodo js")
+            };
+            switch.set_tooltip_text(Some(&switch_tooltip));
             {
                 let ui = Rc::clone(self);
                 let identity = identity.clone();
@@ -1792,6 +1809,14 @@ fn edit_alias(ui: &Rc<Ui>, device_id: &str, name: &str, active: Rc<Cell<bool>>) 
         }
     }
     dialog.set_extra_child(Some(&entry));
+    {
+        // Enter en el campo acepta el alias, como el botón Guardar.
+        let dialog = dialog.clone();
+        entry.connect_activate(move |_| {
+            dialog.emit_by_name::<()>("response", &[&"save"]);
+            dialog.close();
+        });
+    }
     dialog.add_response("cancel", &tr!("Cancelar"));
     dialog.add_response("save", &tr!("Guardar"));
     dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
@@ -1833,6 +1858,7 @@ fn edit_alias(ui: &Rc<Ui>, device_id: &str, name: &str, active: Rc<Cell<bool>>) 
         });
     }
     dialog.present(Some(&ui.window));
+    entry.grab_focus();
 }
 
 fn confirm_hide(ui: &Rc<Ui>, record: &KnownDevice) {

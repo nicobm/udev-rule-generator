@@ -50,6 +50,12 @@ pub const STYLESHEET: &str = r#"
   min-height: 72px;
 }
 
+/* Un dispositivo ignorado (switch ON) se muestra atenuado. */
+.ignored-disabled .title,
+.ignored-disabled .subtitle {
+  opacity: 0.5;
+}
+
 .preset-zip-button {
   opacity: 0;
   transition: opacity 120ms ease;
