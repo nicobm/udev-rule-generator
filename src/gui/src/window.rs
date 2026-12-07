@@ -188,6 +188,22 @@ pub struct Ui {
     pub ignored_rows: RefCell<Vec<adw::ActionRow>>,
 }
 
+/// Nombres finales de las reglas de un preset: primero los archivos retenidos
+/// por el usuario y, si no hay, los del ZIP incluido en la aplicación.
+fn preset_rule_names(external: &ExternalRules, preset: &Preset) -> Vec<String> {
+    if let Some(stored) = external.filenames(preset) {
+        return stored;
+    }
+    let mut archives = HashMap::new();
+    if let Some(data) = external.archive_bytes(preset) {
+        archives.insert(preset.id.clone(), data);
+    }
+    preset_filenames(std::slice::from_ref(preset), Some(&archives))
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
+}
+
 fn preset_by_id(id: &str) -> Preset {
     presets()
         .into_iter()
@@ -705,18 +721,7 @@ impl Ui {
     }
 
     fn preset_names(&self, preset: &Preset) -> Vec<String> {
-        let external = self.external.borrow();
-        if let Some(stored) = external.filenames(preset) {
-            return stored;
-        }
-        let mut archives = HashMap::new();
-        if let Some(data) = external.archive_bytes(preset) {
-            archives.insert(preset.id.clone(), data);
-        }
-        preset_filenames(std::slice::from_ref(preset), Some(&archives))
-            .unwrap_or_default()
-            .into_iter()
-            .collect()
+        preset_rule_names(&self.external.borrow(), preset)
     }
 
     fn update_preset_switches(self: &Rc<Ui>, rules: &[InstalledRule]) {
@@ -2140,8 +2145,7 @@ fn apply_pending(ui: &Rc<Ui>) {
                         continue;
                     };
                     if !*desired {
-                        let names = external.filenames(&preset).unwrap_or_default();
-                        removed.extend(names);
+                        removed.extend(preset_rule_names(&external, &preset));
                         continue;
                     }
                     let mut archives = HashMap::new();
@@ -2614,6 +2618,34 @@ mod tests {
         );
         assert!(switches.contains(&false));
         assert!(!switches.iter().all(|active| *active));
+    }
+
+    #[test]
+    fn preset_rule_names_uses_stored_archive() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let mut external = ExternalRules::new(Some(directory.path().to_path_buf()));
+        let preset = presets()
+            .into_iter()
+            .find(|preset| preset.id == PRESET_STEAM)
+            .expect("preset");
+        external
+            .store(
+                &preset,
+                b"datos",
+                &[
+                    "71-steam-input.rules".to_string(),
+                    "71-steam-vr.rules".to_string(),
+                ],
+                ".zip",
+            )
+            .expect("store");
+        assert_eq!(
+            preset_rule_names(&external, &preset),
+            vec![
+                "71-steam-input.rules".to_string(),
+                "71-steam-vr.rules".to_string()
+            ]
+        );
     }
 
     #[test]

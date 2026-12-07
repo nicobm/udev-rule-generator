@@ -1189,6 +1189,7 @@ dependencies = [
  "indexmap",
  "libadwaita",
  "libc",
+ "tempfile",
  "udev-rule-generator-core",
 ]
 

@@ -269,6 +269,36 @@ pub struct InstallResult {
     pub warning: Option<String>,
 }
 
+/// Comandos de `udevadm trigger` acotados a los subsistemas que usan las
+/// reglas de la aplicación. Nunca se disparan eventos de `net` (Ethernet,
+/// Wi-Fi, etc.).
+fn udevadm_trigger_commands(trigger: &str) -> Vec<Vec<String>> {
+    let change = vec![
+        "udevadm".to_string(),
+        "trigger".to_string(),
+        "--action=change".to_string(),
+        "--settle".to_string(),
+        "--subsystem-match=input".to_string(),
+        "--subsystem-match=hidraw".to_string(),
+        "--subsystem-match=usb".to_string(),
+        "--subsystem-match=hid".to_string(),
+    ];
+    if trigger == "add" {
+        vec![
+            vec![
+                "udevadm".to_string(),
+                "trigger".to_string(),
+                "--action=add".to_string(),
+                "--subsystem-match=usb".to_string(),
+                "--settle".to_string(),
+            ],
+            change,
+        ]
+    } else {
+        vec![change]
+    }
+}
+
 fn run_udevadm_local(host: &Host, trigger: &str) -> bool {
     if host.which("udevadm").is_none() {
         return false;
@@ -282,33 +312,8 @@ fn run_udevadm_local(host: &Host, trigger: &str) -> bool {
     if !run(&["udevadm", "control", "--reload-rules"], 60.0) {
         return false;
     }
-    if trigger == "add" {
-        run(
-            &[
-                "udevadm",
-                "trigger",
-                "--action=add",
-                "--subsystem-match=usb",
-                "--settle",
-            ],
-            120.0,
-        );
-        run(
-            &[
-                "udevadm",
-                "trigger",
-                "--action=change",
-                "--settle",
-                "--subsystem-match=input",
-                "--subsystem-match=hidraw",
-            ],
-            120.0,
-        );
-    } else {
-        run(
-            &["udevadm", "trigger", "--action=change", "--settle"],
-            120.0,
-        );
+    for command in udevadm_trigger_commands(trigger) {
+        let _ = host.run(&command, None, 120.0, false);
     }
     true
 }
@@ -576,28 +581,9 @@ fn helper_apply(args: &[String], system: bool) -> Result<(), (i32, String)> {
     if system {
         run_ignored("restorecon", &["-F", &rules_dir.to_string_lossy()]);
         run_ignored("udevadm", &["control", "--reload-rules"]);
-        if trigger == "add" {
-            run_ignored(
-                "udevadm",
-                &[
-                    "trigger",
-                    "--action=add",
-                    "--subsystem-match=usb",
-                    "--settle",
-                ],
-            );
-            run_ignored(
-                "udevadm",
-                &[
-                    "trigger",
-                    "--action=change",
-                    "--settle",
-                    "--subsystem-match=input",
-                    "--subsystem-match=hidraw",
-                ],
-            );
-        } else {
-            run_ignored("udevadm", &["trigger", "--action=change", "--settle"]);
+        for command in udevadm_trigger_commands(&trigger) {
+            let args: Vec<&str> = command.iter().skip(1).map(String::as_str).collect();
+            run_ignored("udevadm", &args);
         }
     }
     Ok(())
@@ -1044,6 +1030,31 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn udevadm_triggers_never_include_net() {
+        for trigger in ["add", "change"] {
+            for command in udevadm_trigger_commands(trigger) {
+                assert!(
+                    !command.iter().any(|argument| argument.contains("net")),
+                    "trigger de red prohibido: {command:?}"
+                );
+                assert!(command
+                    .iter()
+                    .any(|argument| argument.starts_with("--subsystem-match=")));
+            }
+        }
+    }
+
+    #[test]
+    fn change_trigger_is_scoped_to_app_subsystems() {
+        let commands = udevadm_trigger_commands("change");
+        assert_eq!(commands.len(), 1);
+        let command = &commands[0];
+        for subsystem in ["input", "hidraw", "usb", "hid"] {
+            assert!(command.contains(&format!("--subsystem-match={subsystem}")));
+        }
     }
 
     #[test]
