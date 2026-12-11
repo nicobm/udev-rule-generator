@@ -4,6 +4,7 @@ members = [
     "src/core",
     "src/cli",
     "src/gui",
+    "tools",
 ]
 
 [workspace.package]

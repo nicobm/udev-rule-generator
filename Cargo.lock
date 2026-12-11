@@ -1194,6 +1194,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "udev-rule-generator-tools"
+version = "1.19.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "sha2",
+ "zip",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"

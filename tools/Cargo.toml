@@ -1,0 +1,24 @@
+[package]
+name = "udev-rule-generator-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+zip = { workspace = true }
+regex = { workspace = true }
+
+[[bin]]
+name = "gen-i18n"
+path = "src/bin/gen_i18n.rs"
+
+[[bin]]
+name = "pin-manifest-sources"
+path = "src/bin/pin_manifest_sources.rs"
+
+[[bin]]
+name = "test-build"
+path = "src/bin/test_build.rs"

@@ -1,17 +1,12 @@
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-build/
-build-bin/
-target/
-dist/
-.flatpak-builder/
-build-dir/
-repo/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
+# Rust / Cargo
+/target/
+*.rs.bk
+
+# Flatpak build artifacts
+/.flatpak-builder/
+/build-dir/
+/repo/
+
+# Logs and OS files
 *.log
 .DS_Store
