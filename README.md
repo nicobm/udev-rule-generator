@@ -12,37 +12,36 @@ Build the workspace natively with Cargo:
 cargo build --release --workspace
 ```
 
-Install the binaries and desktop assets into the system:
+Install the binaries, `.desktop` launcher, icons, and metainfo for the current
+user (no `sudo` required):
 
 ```bash
-sudo install -d \
-  /usr/local/bin \
-  /usr/local/share/applications \
-  /usr/local/share/metainfo \
-  /usr/local/share/icons/hicolor/scalable/apps \
-  /usr/local/share/icons/hicolor/scalable/actions
-
-sudo install -m755 \
-  target/release/udev-rule-generator \
-  target/release/udev-rule-generator-gui \
-  /usr/local/bin/
-
-sudo install -m644 \
-  data/gui/io.github.nicobm.UdevRuleGenerator.desktop \
-  /usr/local/share/applications/
-
-sudo install -m644 \
-  data/gui/io.github.nicobm.UdevRuleGenerator.metainfo.xml \
-  /usr/local/share/metainfo/
-
-sudo install -m644 \
-  data/gui/icons/hicolor/scalable/apps/io.github.nicobm.UdevRuleGenerator.svg \
-  /usr/local/share/icons/hicolor/scalable/apps/
-
-sudo install -m644 \
-  data/gui/icons/hicolor/scalable/actions/*.svg \
-  /usr/local/share/icons/hicolor/scalable/actions/
+cargo run --release -p udev-rule-generator -- install
 ```
+
+That installs:
+
+- `~/.local/bin/udev-rule-generator`
+- `~/.local/bin/udev-rule-generator-gui`
+- `~/.local/share/applications/io.github.nicobm.UdevRuleGenerator.desktop`
+- `~/.local/share/metainfo/io.github.nicobm.UdevRuleGenerator.metainfo.xml`
+- `~/.local/share/icons/hicolor/scalable/{apps,actions}/*.svg`
+
+Make sure `~/.local/bin` is in your `PATH`, then run `udev-rule-generator-gui`
+or open **udev-rule-generator** from the applications menu.
+
+Alternatively, use `cargo install` for the binaries and then install the desktop
+assets with the same command:
+
+```bash
+cargo install --locked --path src/cli --root ~/.local
+cargo install --locked --path src/gui --root ~/.local
+~/.local/bin/udev-rule-generator install
+```
+
+`cargo install` alone only installs binaries; the `install` subcommand is what
+installs the `.desktop` file, icons, and metainfo needed for the application
+menu entry.
 
 The optional upstream rule packages are installed separately; see [External Rule Packages](#6-external-rule-packages).
 
@@ -83,6 +82,7 @@ Copying broad rules from the internet is fragile. `udev-rule-generator` detects 
 - Saved devices registry (`devices.json`) with custom ordering, aliases, icons, and colors.
 - Per-device USB connect/disconnect button via the kernel `port/disable` interface (Linux 6.0+) or `authorized` attribute.
 - Automatic language detection for English (US/UK) and Spanish.
+- Automatic light/dark theme detection from the XDG desktop portal, with local fallbacks for LXQt palettes and GTK/KDE settings.
 - 100% Rust workspace (no Python dependencies at runtime or build time), with unsafe code forbidden in the GUI crate. The current COSMIC/Wayland stack still links the C library `libxkbcommon`; see [Build and Runtime Dependencies](#4-build-and-runtime-dependencies).
 
 ---
@@ -92,7 +92,7 @@ Copying broad rules from the internet is fragile. `udev-rule-generator` detects 
 - **Language:** 100% pure Rust (Edition 2021, MSRV 1.93), including all developer and verification tools in [`tools/`](tools/).
 - **GUI:** COSMIC via `libcosmic` (iced), without GTK, GLib, or libadwaita bindings in the application crates. `src/gui` declares `#![forbid(unsafe_code)]`. The underlying Wayland stack links `libxkbcommon` (a C library); see Section 4.
 - **Privilege Elevation:** `pkexec` invoking the Rust binary in `--helper` mode — no shell helper scripts.
-- **Packaging:** native Cargo build; binaries and desktop assets are installed directly into the system.
+- **Packaging:** native Cargo build; binaries and desktop assets are installed for the current user under `~/.local` without root privileges.
 
 ---
 
@@ -231,21 +231,21 @@ udev-rule-generator --remove 10-udev-rule-generator-gamepad-045e-02fd-xbox-wirel
 
 ## 6. External Rule Packages
 
-Three optional rule packages are downloaded from their pinned upstream URLs during native installation and stored inside `/usr/local/share/udev-rule-generator/presets`:
+Three optional rule packages can be downloaded from their pinned upstream URLs and stored inside `~/.local/share/udev-rule-generator/presets`:
 
 - **[steam-devices](https://github.com/ValveSoftware/steam-devices/)** (`71-steam-input.rules`, `71-steam-vr.rules`) — Valve permissions for Steam Input and SteamVR (`uinput`).
 - **[game-devices-udev](https://codeberg.org/fabiscafe/game-devices-udev)** (`71-*-gdu.rules`, `71-uinput-dev-early-creation.rules`) — Fabian Bornschein's community controller rules.
 - **[udev-joystick-blacklist](https://github.com/denilsonsa/udev-joystick-blacklist)** (`65-these-are-not-joysticks.rules`) — blocks keyboards, mice, tablets, and LED controllers exposed as `/dev/input/js*`.
 
-Install the pinned archives with:
+Install the pinned archives for the current user with:
 
 ```bash
-sudo install -d /usr/local/share/udev-rule-generator/presets
-sudo curl -fL -o /usr/local/share/udev-rule-generator/presets/steam-devices.zip \
+install -d ~/.local/share/udev-rule-generator/presets
+curl -fL -o ~/.local/share/udev-rule-generator/presets/steam-devices.zip \
   https://github.com/ValveSoftware/steam-devices/archive/refs/tags/v1.0.0.61.zip
-sudo curl -fL -o /usr/local/share/udev-rule-generator/presets/game-devices-udev.zip \
+curl -fL -o ~/.local/share/udev-rule-generator/presets/game-devices-udev.zip \
   https://codeberg.org/fabiscafe/game-devices-udev/archive/1.1.zip
-sudo curl -fL -o /usr/local/share/udev-rule-generator/presets/udev-joystick-blacklist.zip \
+curl -fL -o ~/.local/share/udev-rule-generator/presets/udev-joystick-blacklist.zip \
   https://github.com/denilsonsa/udev-joystick-blacklist/archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip
 ```
 

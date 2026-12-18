@@ -223,6 +223,18 @@ pub fn preset_dir() -> PathBuf {
     if let Some(value) = std::env::var_os("UDEV_RULE_GENERATOR_PRESETS") {
         return PathBuf::from(value);
     }
+    if let Some(value) = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+        let directory = PathBuf::from(value).join("udev-rule-generator/presets");
+        if directory.is_dir() {
+            return directory;
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
+        let directory = PathBuf::from(home).join(".local/share/udev-rule-generator/presets");
+        if directory.is_dir() {
+            return directory;
+        }
+    }
     for installed in [
         "/usr/local/share/udev-rule-generator/presets",
         "/usr/share/udev-rule-generator/presets",

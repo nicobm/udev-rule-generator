@@ -8,6 +8,7 @@
 mod app;
 mod devtest;
 mod logic;
+mod system_theme;
 mod views;
 
 use cosmic::app::Settings;
@@ -24,10 +25,18 @@ pub fn run() -> Result<i32, String> {
             "version" => udev_rule_generator_core::__VERSION
         )
     );
-    let settings = Settings::default()
+    let initial_theme = system_theme::initial_theme();
+    let mut settings = Settings::default()
         .size(Size::new(780.0, 760.0))
         .size_limits(cosmic::iced::Limits::NONE.min_width(360.0).min_height(320.0));
-    cosmic::app::run::<app::App>(settings, ()).map_err(|error| error.to_string())?;
+    if initial_theme.watch {
+        settings = settings.theme(if initial_theme.dark {
+            cosmic::Theme::dark()
+        } else {
+            cosmic::Theme::light()
+        });
+    }
+    cosmic::app::run::<app::App>(settings, initial_theme).map_err(|error| error.to_string())?;
     eprintln!("{}", tr!("Cerrando…"));
     Ok(0)
 }

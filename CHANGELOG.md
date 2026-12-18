@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Adds a rootless `udev-rule-generator install` subcommand that installs both
+  binaries, the `.desktop` launcher, icons, and metainfo under `~/.local`
+  without `sudo`. Preset ZIPs are now also discovered in the XDG user data
+  directory.
+- Follows the system light/dark color scheme on non-COSMIC desktops instead of
+  defaulting to the dark COSMIC theme. Theme changes are detected from the XDG
+  desktop portal, LXQt palette settings, and GTK/KDE configuration.
 - Replaces the GTK4/libadwaita GUI with a COSMIC (`libcosmic`/iced)
   interface written in Rust, split into app, logic, views, and devtest
   modules. The GUI crate forbids unsafe code.

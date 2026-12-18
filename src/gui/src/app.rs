@@ -41,6 +41,7 @@ use crate::logic::{
     compute_apply_plan, detection_fingerprint, preset_by_id, preset_rule_names, ApplyPlan, Pending,
     State, PRESET_GDU, PRESET_STEAM,
 };
+use crate::system_theme;
 
 /// Resultado de probar las reglas de un mando con `udevadm info`.
 pub type RulesTestResult = (Joystick, Option<HashMap<String, String>>, Option<String>);
@@ -99,6 +100,8 @@ impl Drop for DeviceTest {
 pub enum Message {
     Tick,
     Noop,
+    CheckTheme,
+    ThemePreference(Option<bool>),
     Error(String),
     ToastClosed(ToastId),
     // Detección
@@ -183,11 +186,14 @@ pub struct App {
     detecting: bool,
     generation: u64,
     ticks: u32,
+    watch_theme: bool,
+    dark_theme: bool,
+    portal_preference: Option<bool>,
 }
 
 impl cosmic::Application for App {
     type Executor = cosmic::executor::Default;
-    type Flags = ();
+    type Flags = system_theme::InitialTheme;
     type Message = Message;
 
     const APP_ID: &'static str = APP_ID;
@@ -200,7 +206,7 @@ impl cosmic::Application for App {
         &mut self.core
     }
 
-    fn init(core: Core, _flags: Self::Flags) -> (Self, Task<Self::Message>) {
+    fn init(core: Core, flags: Self::Flags) -> (Self, Task<Self::Message>) {
         let monitor_dirty = Arc::new(AtomicBool::new(false));
         let mut monitor = None;
         if std::env::var_os("UDEV_RULE_GENERATOR_GUI_NO_MONITOR").is_none() {
@@ -231,6 +237,9 @@ impl cosmic::Application for App {
             detecting: false,
             generation: 0,
             ticks: 0,
+            watch_theme: flags.watch,
+            dark_theme: flags.dark,
+            portal_preference: None,
         };
         app.set_header_title(tr!(APP_NAME));
         let title = app
@@ -239,6 +248,11 @@ impl cosmic::Application for App {
             .map(|id| app.set_window_title(tr!(APP_NAME), id))
             .unwrap_or_else(Task::none);
         let mut tasks = vec![title, app.refresh(false, true), app.refresh_metadata()];
+        if flags.watch {
+            tasks.push(cosmic::task::future(async {
+                Message::ThemePreference(system_theme::portal_preference().await)
+            }));
+        }
         match std::env::var("UDEV_RULE_GENERATOR_GUI_OPEN").as_deref() {
             Ok("hidden") => tasks.push(app.open_page(ContextPage::Hidden)),
             Ok("installed") => tasks.push(app.open_page(ContextPage::Installed)),
@@ -288,13 +302,27 @@ impl cosmic::Application for App {
     }
 
     fn subscription(&self) -> cosmic::iced::Subscription<Self::Message> {
-        cosmic::iced::time::every(Duration::from_millis(100)).map(|_| Message::Tick)
+        let mut subscriptions = vec![
+            cosmic::iced::time::every(Duration::from_millis(100)).map(|_| Message::Tick),
+        ];
+        if self.watch_theme {
+            subscriptions.push(
+                cosmic::iced::time::every(Duration::from_secs(5))
+                    .map(|_| Message::CheckTheme),
+            );
+        }
+        cosmic::iced::Subscription::batch(subscriptions)
     }
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
         match message {
             Message::Noop => {}
             Message::Tick => return self.on_tick(),
+            Message::CheckTheme => return self.check_theme(),
+            Message::ThemePreference(preference) => {
+                self.portal_preference = preference;
+                return self.sync_theme();
+            }
             Message::Error(error) => {
                 self.busy = false;
                 self.dialog = Some(Dialog::Alert {
@@ -510,6 +538,36 @@ impl App {
             heading: heading.to_string(),
             body: body.to_string(),
         });
+    }
+
+    fn check_theme(&mut self) -> Task<Message> {
+        if !self.watch_theme {
+            return Task::none();
+        }
+        cosmic::task::future(async {
+            Message::ThemePreference(system_theme::portal_preference().await)
+        })
+    }
+
+    fn sync_theme(&mut self) -> Task<Message> {
+        if !self.watch_theme {
+            return Task::none();
+        }
+        let Some(dark) = self
+            .portal_preference
+            .or_else(system_theme::local_preference)
+        else {
+            return Task::none();
+        };
+        if self.dark_theme == dark {
+            return Task::none();
+        }
+        self.dark_theme = dark;
+        cosmic::command::set_theme::<Message>(if dark {
+            cosmic::Theme::dark()
+        } else {
+            cosmic::Theme::light()
+        })
     }
 
     fn on_tick(&mut self) -> Task<Message> {
