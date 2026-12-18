@@ -10,7 +10,7 @@ members = [
 [workspace.package]
 version = "1.19.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.93"
 license = "MIT"
 
 [workspace.dependencies]
@@ -23,7 +23,6 @@ tar = "0.4"
 flate2 = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 indexmap = { version = "2", features = ["serde"] }
-libc = "0.2"
 udev-rule-generator-core = { path = "src/core" }
 
 [profile.release]

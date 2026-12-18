@@ -387,8 +387,7 @@ fn pkexec_error_detail(result: &CommandResult) -> String {
 }
 
 fn write_sysfs(host: &Host, target: &str, value: &str) -> Result<(), String> {
-    let euid = unsafe { libc::geteuid() };
-    if euid == 0 && !host.in_flatpak() {
+    if crate::host::effective_uid() == 0 {
         return std::fs::write(target, value).map_err(|error| {
             tr!(
                 "No se pudo escribir {path}: {error}",

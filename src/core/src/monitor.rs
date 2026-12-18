@@ -120,11 +120,27 @@ impl UdevMonitor {
         let on_event = Arc::clone(&self.on_event);
         let on_failure = self.on_failure.clone();
         self.thread = Some(std::thread::spawn(move || {
-            use std::io::{ErrorKind, Read};
-            use std::os::fd::AsRawFd;
+            use std::io::Read;
+            use std::sync::mpsc::{channel, RecvTimeoutError};
+            use std::time::Duration;
 
-            let mut reader = stdout;
-            let fd = reader.as_raw_fd();
+            // Hilo lector bloqueante; este hilo espera con tiempo límite para
+            // poder atender `stop` aunque el proceso quede vivo.
+            let (chunks, receiver) = channel::<Vec<u8>>();
+            std::thread::spawn(move || {
+                let mut reader = stdout;
+                let mut chunk = [0u8; 4096];
+                loop {
+                    match reader.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(count) => {
+                            if chunks.send(chunk[..count].to_vec()).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
             let mut pending = String::new();
             let mut event = StringMap::new();
             let deliver = |event: &mut StringMap| {
@@ -158,33 +174,16 @@ impl UdevMonitor {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                // Leer con tiempo límite: si el proceso queda vivo (por
-                // ejemplo, flatpak-spawn) el hilo no se bloquea para siempre.
-                let mut poll_fd = libc::pollfd {
-                    fd,
-                    events: libc::POLLIN,
-                    revents: 0,
+                let bytes = match receiver.recv_timeout(Duration::from_millis(200)) {
+                    Ok(bytes) => bytes,
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => break,
                 };
-                let ready = unsafe { libc::poll(&mut poll_fd, 1, 200) };
-                if ready < 0 {
-                    break;
-                }
-                if ready == 0 {
-                    continue;
-                }
-                let mut chunk = [0u8; 4096];
-                match reader.read(&mut chunk) {
-                    Ok(0) => break,
-                    Ok(count) => {
-                        pending.push_str(&String::from_utf8_lossy(&chunk[..count]));
-                        while let Some(index) = pending.find('\n') {
-                            let line: String = pending.drain(..=index).collect();
-                            let line = line.trim_end_matches('\n');
-                            handle_line(line, &mut event);
-                        }
-                    }
-                    Err(error) if error.kind() == ErrorKind::WouldBlock => continue,
-                    Err(_) => break,
+                pending.push_str(&String::from_utf8_lossy(&bytes));
+                while let Some(index) = pending.find('\n') {
+                    let line: String = pending.drain(..=index).collect();
+                    let line = line.trim_end_matches('\n');
+                    handle_line(line, &mut event);
                 }
             }
             if !pending.is_empty() && !stop.load(Ordering::SeqCst) {

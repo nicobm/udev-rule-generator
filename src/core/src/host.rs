@@ -1,8 +1,7 @@
-//! Ejecución de comandos en el host, también desde un Flatpak.
+//! Ejecución de comandos en el sistema.
 //!
-//! Port de `core/host.py`.  Dentro de un Flatpak no se puede leer `/sys` ni
-//! `/proc` del host, ni ejecutar `udevadm` o `pkexec`: para eso se usa
-//! `flatpak-spawn --host`.
+//! Port de `core/host.py`.  La aplicación es 100 % nativa: los comandos se
+//! ejecutan directamente con `std::process`.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -96,13 +95,17 @@ pub fn python_os_error(error: &io::Error, path: Option<&Path>) -> String {
 }
 
 fn strerror(code: i32) -> String {
-    let text = unsafe { libc::strerror(code) };
-    if text.is_null() {
-        return format!("error {code}");
+    let text = io::Error::from_raw_os_error(code).to_string();
+    match text.rfind(" (os error ") {
+        Some(index) => text[..index].to_string(),
+        None => text,
     }
-    unsafe { std::ffi::CStr::from_ptr(text) }
-        .to_string_lossy()
-        .into_owned()
+}
+
+/// UID efectivo del proceso actual (sin `unsafe`).
+pub fn effective_uid() -> u32 {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata("/proc/self").map(|meta| meta.uid()).unwrap_or(u32::MAX)
 }
 
 /// Comprueba que un nombre de archivo temporal no contenga rutas.
@@ -121,9 +124,8 @@ pub fn safe_filename(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
-/// Pequeña capa sobre `std::process` consciente de Flatpak.
+/// Pequeña capa sobre `std::process` sobre procesos del sistema.
 pub trait HostApi: Send + Sync {
-    fn in_flatpak(&self) -> bool;
     fn run(
         &self,
         argv: &[String],
@@ -147,46 +149,23 @@ pub trait HostApi: Send + Sync {
 }
 
 /// Implementación real que ejecuta procesos del sistema.
-#[derive(Debug, Clone)]
-pub struct SystemHost {
-    pub in_flatpak: bool,
-    flatpak_spawn: Option<String>,
-}
+#[derive(Debug, Clone, Default)]
+pub struct SystemHost;
 
 impl SystemHost {
-    pub fn new(in_flatpak: Option<bool>) -> Self {
-        let in_flatpak = in_flatpak.unwrap_or_else(|| Path::new("/.flatpak-info").exists());
-        let flatpak_spawn = if in_flatpak {
-            which_in_path("flatpak-spawn")
-        } else {
-            None
-        };
-        Self {
-            in_flatpak,
-            flatpak_spawn,
-        }
+    pub fn new() -> Self {
+        Self
     }
 
     fn wrap(&self, argv: &[String]) -> Result<Vec<String>, HostError> {
-        if !self.in_flatpak {
-            return Ok(argv.to_vec());
+        if argv.is_empty() {
+            return Err(HostError::new("comando vacío"));
         }
-        let Some(spawn) = self.flatpak_spawn.clone() else {
-            return Err(HostError::new(tr!(
-                "La aplicación se está ejecutando dentro de un Flatpak, pero no se encontró flatpak-spawn. Revisá la instalación de Flatpak."
-            )));
-        };
-        let mut command = vec![spawn, "--host".to_string()];
-        command.extend_from_slice(argv);
-        Ok(command)
+        Ok(argv.to_vec())
     }
 }
 
 impl HostApi for SystemHost {
-    fn in_flatpak(&self) -> bool {
-        self.in_flatpak
-    }
-
     fn run(
         &self,
         argv: &[String],
@@ -325,29 +304,6 @@ impl HostApi for SystemHost {
     }
 
     fn read_text(&self, path: &Path, timeout: f64) -> Result<String, HostError> {
-        if self.in_flatpak {
-            let result = self.run(
-                &["cat".to_string(), path.to_string_lossy().into_owned()],
-                None,
-                timeout,
-                false,
-                None,
-            )?;
-            if !result.ok() {
-                let detail = result.stderr.trim();
-                let detail = if detail.is_empty() {
-                    result.stdout.trim()
-                } else {
-                    detail
-                };
-                return Err(HostError::new(tr!(
-                    "No se pudo leer {path!s} en el host.\n{detail}",
-                    "path" => path.to_string_lossy().into_owned(),
-                    "detail" => detail
-                )));
-            }
-            return Ok(result.stdout);
-        }
         fs::read_to_string(path).map_err(|error| {
             HostError::new(tr!(
                 "No se pudo leer {path!s}: {error}",
@@ -358,29 +314,6 @@ impl HostApi for SystemHost {
     }
 
     fn list_dir(&self, path: &Path) -> Vec<String> {
-        if self.in_flatpak {
-            let result = self.run(
-                &[
-                    "ls".to_string(),
-                    "-1".to_string(),
-                    "--".to_string(),
-                    path.to_string_lossy().into_owned(),
-                ],
-                None,
-                20.0,
-                false,
-                None,
-            );
-            return match result {
-                Ok(result) if result.ok() => result
-                    .stdout
-                    .lines()
-                    .filter(|line| !line.is_empty())
-                    .map(str::to_string)
-                    .collect(),
-                _ => Vec::new(),
-            };
-        }
         if !path.is_dir() {
             return Vec::new();
         }
@@ -396,42 +329,10 @@ impl HostApi for SystemHost {
     }
 
     fn which(&self, program: &str) -> Option<String> {
-        if self.in_flatpak {
-            let result = self.run(
-                &["which".to_string(), program.to_string()],
-                None,
-                15.0,
-                false,
-                None,
-            );
-            if let Ok(result) = result {
-                if result.ok() {
-                    let path = result.stdout.trim().to_string();
-                    if !path.is_empty() {
-                        return Some(path);
-                    }
-                }
-            }
-            return self.which_on_host_path(program);
-        }
         which_in_path(program)
     }
 
     fn make_executable(&self, path: &Path) -> Result<(), HostError> {
-        if self.in_flatpak {
-            self.run(
-                &[
-                    "chmod".to_string(),
-                    "0755".to_string(),
-                    path.to_string_lossy().into_owned(),
-                ],
-                None,
-                15.0,
-                true,
-                None,
-            )?;
-            return Ok(());
-        }
         fs::set_permissions(path, fs::Permissions::from_mode(0o755))
             .map_err(|error| HostError::new(python_os_error(&error, Some(path))))
     }
@@ -453,45 +354,6 @@ impl HostApi for SystemHost {
         if let Err(message) = safe_filename(helper_name) {
             return Err(HostError::new(message));
         }
-        if self.in_flatpak {
-            let result = self.run(
-                &[
-                    "mktemp".to_string(),
-                    "-d".to_string(),
-                    "-t".to_string(),
-                    "udev-rule-generator.XXXXXXXX".to_string(),
-                ],
-                None,
-                20.0,
-                true,
-                None,
-            )?;
-            let directory = PathBuf::from(result.stdout.trim());
-            for (name, content) in files {
-                self.run(
-                    &[
-                        "tee".to_string(),
-                        directory.join(name).to_string_lossy().into_owned(),
-                    ],
-                    Some(content.as_bytes()),
-                    30.0,
-                    true,
-                    None,
-                )?;
-            }
-            self.run(
-                &[
-                    "tee".to_string(),
-                    directory.join(helper_name).to_string_lossy().into_owned(),
-                ],
-                Some(helper),
-                120.0,
-                true,
-                None,
-            )?;
-            self.make_executable(&directory.join(helper_name))?;
-            return Ok(directory);
-        }
         let directory = unique_temp_dir("udev-rule-generator.")?;
         for (name, content) in files {
             let path = directory.join(name);
@@ -509,21 +371,6 @@ impl HostApi for SystemHost {
     }
 
     fn cleanup_stage(&self, directory: &Path) {
-        if self.in_flatpak {
-            let _ = self.run(
-                &[
-                    "rm".to_string(),
-                    "-rf".to_string(),
-                    "--".to_string(),
-                    directory.to_string_lossy().into_owned(),
-                ],
-                None,
-                20.0,
-                false,
-                None,
-            );
-            return;
-        }
         let _ = fs::remove_dir_all(directory);
     }
 }
@@ -547,40 +394,6 @@ impl SystemHost {
         message
     }
 
-    fn which_on_host_path(&self, program: &str) -> Option<String> {
-        let result = self
-            .run(
-                &["printenv".to_string(), "PATH".to_string()],
-                None,
-                15.0,
-                false,
-                None,
-            )
-            .ok()?;
-        if !result.ok() {
-            return None;
-        }
-        for directory in result.stdout.trim().split(':') {
-            if directory.is_empty() {
-                continue;
-            }
-            let candidate = format!("{directory}/{program}");
-            let ok = self
-                .run(
-                    &["test".to_string(), "-x".to_string(), candidate.clone()],
-                    None,
-                    10.0,
-                    false,
-                    None,
-                )
-                .map(|result| result.ok())
-                .unwrap_or(false);
-            if ok {
-                return Some(candidate);
-            }
-        }
-        None
-    }
 }
 
 fn which_in_path(program: &str) -> Option<String> {
@@ -623,7 +436,6 @@ impl fmt::Debug for Host {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Host")
-            .field("in_flatpak", &self.in_flatpak())
             .finish()
     }
 }
@@ -636,23 +448,11 @@ impl Default for Host {
 
 impl Host {
     pub fn system() -> Self {
-        Self::with_backend(Arc::new(SystemHost::new(None)))
-    }
-
-    pub fn with_in_flatpak(in_flatpak: Option<bool>) -> Self {
-        Self::with_backend(Arc::new(SystemHost::new(in_flatpak)))
+        Self::with_backend(Arc::new(SystemHost::new()))
     }
 
     pub fn with_backend(backend: Arc<dyn HostApi>) -> Self {
         Self { backend }
-    }
-
-    pub fn in_flatpak(&self) -> bool {
-        self.backend.in_flatpak()
-    }
-
-    pub fn uses_flatpak_spawn(&self) -> bool {
-        self.backend.in_flatpak()
     }
 
     pub fn run(

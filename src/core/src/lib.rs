@@ -3,7 +3,7 @@
 //! Port a Rust de la aplicación original en Python.  El paquete no depende de
 //! bibliotecas externas: toda la detección se hace con `udevadm` y los
 //! archivos de `/proc`/`/sys`, y la instalación usa `pkexec` para mostrar el
-//! diálogo de polkit de GNOME.
+//! diálogo de polkit.
 
 pub mod backup;
 pub mod cli;

@@ -787,7 +787,7 @@ pub fn install_rule_files(
         validate_rule_filename(filename)?;
     }
 
-    if unsafe { libc::geteuid() } == 0 && !host.in_flatpak() {
+    if crate::host::effective_uid() == 0 {
         return install_as_root(host, files, trigger);
     }
     let filenames = files.keys().cloned().collect();
@@ -899,7 +899,7 @@ pub fn apply_rule_changes(
         rebind.validate()?;
     }
 
-    if unsafe { libc::geteuid() } == 0 && !host.in_flatpak() {
+    if crate::host::effective_uid() == 0 {
         return apply_as_root(
             host,
             install_files,
@@ -966,7 +966,7 @@ pub fn remove_rule_files(host: &Host, filenames: &[String]) -> Result<InstallRes
     for filename in filenames {
         validate_rule_filename(filename)?;
     }
-    if unsafe { libc::geteuid() } == 0 && !host.in_flatpak() {
+    if crate::host::effective_uid() == 0 {
         return remove_as_root(host, filenames);
     }
     run_privileged_helper(

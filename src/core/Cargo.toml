@@ -16,7 +16,6 @@ tar.workspace = true
 flate2.workspace = true
 zip.workspace = true
 indexmap.workspace = true
-libc.workspace = true
 textwrap = "0.16"
 
 [dev-dependencies]

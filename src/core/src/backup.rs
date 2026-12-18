@@ -158,7 +158,10 @@ pub fn create_backup(
         flate2::Compression::default(),
     ));
     archive.mode(tar::HeaderMode::Complete);
-    let mtime = unsafe { libc::time(std::ptr::null_mut()) } as u64;
+    let mtime = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
     add_bytes(
         &mut archive,
         MANIFEST_NAME,

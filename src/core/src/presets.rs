@@ -1,8 +1,7 @@
 //! Paquetes opcionales de reglas udev incluidas como archivos ZIP.
 //!
-//! Port de `core/presets.py`.  La aplicación no usa la red: el manifiesto
-//! Flatpak descarga el ZIP de cada proyecto durante la compilación y lo
-//! incluye en el paquete.
+//! Port de `core/presets.py`.  La aplicación no usa la red: el script de
+//! instalación incluye el ZIP de cada proyecto.
 
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -20,7 +19,7 @@ pub const GAME_DEVICES_ZIP: &str =
 pub const JOYSTICK_BLACKLIST_ZIP: &str =
     "https://github.com/denilsonsa/udev-joystick-blacklist/archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip";
 
-/// Hosts que el manifiesto Flatpak puede usar para descargar los ZIP.
+/// Hosts permitidos para descargar para descargar los ZIP.
 pub const ALLOWED_HOSTS: &[&str] = &["github.com", "codeberg.org", "codeload.github.com"];
 pub const MAX_RULE_BYTES: usize = 1_000_000;
 pub const MAX_ARCHIVE_BYTES: usize = 50_000_000;
@@ -219,14 +218,19 @@ pub fn select_presets(selection: &str) -> Result<Vec<Preset>, String> {
     Ok(result)
 }
 
-/// Directorio donde el Flatpak instala los ZIP incluidos.
+/// Directorio donde la instalación nativa deja los ZIP incluidos.
 pub fn preset_dir() -> PathBuf {
     if let Some(value) = std::env::var_os("UDEV_RULE_GENERATOR_PRESETS") {
         return PathBuf::from(value);
     }
-    let installed = Path::new("/app/lib/udev-rule-generator/core/data/presets");
-    if installed.is_dir() {
-        return installed.to_path_buf();
+    for installed in [
+        "/usr/local/share/udev-rule-generator/presets",
+        "/usr/share/udev-rule-generator/presets",
+    ] {
+        let installed = Path::new(installed);
+        if installed.is_dir() {
+            return installed.to_path_buf();
+        }
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(directory) = exe.parent() {
@@ -249,10 +253,12 @@ pub fn read_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
     std::fs::read(&path).map_err(|error| {
         let detail = error
             .raw_os_error()
-            .map(|code| unsafe {
-                std::ffi::CStr::from_ptr(libc::strerror(code))
-                    .to_string_lossy()
-                    .into_owned()
+            .map(|code| {
+                let text = std::io::Error::from_raw_os_error(code).to_string();
+                match text.rfind(" (os error ") {
+                    Some(index) => text[..index].to_string(),
+                    None => text,
+                }
             })
             .unwrap_or_else(|| error.to_string());
         tr!(

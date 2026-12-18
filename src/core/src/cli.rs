@@ -344,7 +344,7 @@ fn confirm_and_install(
     println!(
         "{}",
         colors.dim(&tr!(
-            "Se abrirá el diálogo de autenticación de polkit/GNOME..."
+            "Se abrirá el diálogo de autenticación de polkit..."
         ))
     );
     let result = install_rule_files(host, files, trigger)?;
@@ -439,7 +439,7 @@ fn cmd_installed(
         println!(
             "{}",
             colors.dim(&tr!(
-                "Se abrirá el diálogo de autenticación de polkit/GNOME..."
+                "Se abrirá el diálogo de autenticación de polkit..."
             ))
         );
         let result = remove_rule_files(host, remove)?;
@@ -1170,7 +1170,7 @@ fn interactive_device(host: &Host, args: &Args, colors: &Colors) -> Result<(), S
             println!(
                 "{}",
                 colors.dim(&tr!(
-                    "Se abrirá el diálogo de autenticación de polkit/GNOME..."
+                    "Se abrirá el diálogo de autenticación de polkit..."
                 ))
             );
             let mut files = FileMap::new();
@@ -1366,7 +1366,7 @@ fn arg_specs() -> Vec<ArgSpec> {
         ),
         spec(
             "--gui".to_string(),
-            "abre la interfaz gráfica GTK4/libadwaita",
+            "abre la interfaz gráfica COSMIC",
         ),
         spec(
             "--list".to_string(),
