@@ -1,5 +1,7 @@
 //! Generates `src/core/src/i18n_data.rs` from `tools/i18n-es-en.json`.
 
+#![forbid(unsafe_code)]
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;

@@ -83,7 +83,7 @@ Copying broad rules from the internet is fragile. `udev-rule-generator` detects 
 - Per-device USB connect/disconnect button via the kernel `port/disable` interface (Linux 6.0+) or `authorized` attribute.
 - Automatic language detection for English (US/UK) and Spanish.
 - Automatic light/dark theme detection from the XDG desktop portal, with local fallbacks for LXQt palettes and GTK/KDE settings.
-- 100% Rust workspace (no Python dependencies at runtime or build time), with unsafe code forbidden in the GUI crate. The current COSMIC/Wayland stack still links the C library `libxkbcommon`; see [Build and Runtime Dependencies](#4-build-and-runtime-dependencies).
+- 100% Rust workspace (no Python dependencies at runtime or build time), with unsafe code forbidden in every workspace crate. The current COSMIC/Wayland stack still links the C library `libxkbcommon`; see [Build and Runtime Dependencies](#4-build-and-runtime-dependencies).
 
 ---
 

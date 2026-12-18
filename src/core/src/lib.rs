@@ -5,6 +5,8 @@
 //! archivos de `/proc`/`/sys`, y la instalación usa `pkexec` para mostrar el
 //! diálogo de polkit.
 
+#![forbid(unsafe_code)]
+
 pub mod backup;
 pub mod cli;
 pub mod devices;

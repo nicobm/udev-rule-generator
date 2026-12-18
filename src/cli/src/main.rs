@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use udev_rule_generator_core::{cli, privileged};
 
 mod install;

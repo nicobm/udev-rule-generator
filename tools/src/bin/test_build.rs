@@ -1,5 +1,7 @@
 //! Native local tests for the Rust CLI/GUI against recorded golden outputs (`tools/golden/cli.json`).
 
+#![forbid(unsafe_code)]
+
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
