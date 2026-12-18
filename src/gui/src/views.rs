@@ -673,7 +673,7 @@ impl App {
     }
 
     pub fn view_context_drawer(&self) -> widget::ContextDrawer<'_, Message> {
-        if !self.core.window.show_context {
+        if !self.core.show_context() {
             return widget::context_drawer_disabled();
         }
         let Some(page) = self.page.as_ref() else {

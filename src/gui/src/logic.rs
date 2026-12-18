@@ -148,11 +148,6 @@ pub fn preset_by_id(id: &str) -> Preset {
         .unwrap_or_default()
 }
 
-fn link_markup(url: &str) -> String {
-    let escaped = markup_escape(url);
-    format!("<a href=\"{escaped}\">{escaped}</a>")
-}
-
 /// Filas de la sección Ignorados y su estado deseado (ON = deshabilitado).
 pub fn ignored_entries(
     records: &[KnownDevice],

@@ -39,7 +39,7 @@ use udev_rule_generator_core::{FileMap, APP_ID, APP_NAME};
 use crate::devtest;
 use crate::logic::{
     compute_apply_plan, detection_fingerprint, preset_by_id, preset_rule_names, ApplyPlan, Pending,
-    State, PRESET_BLACKLIST, PRESET_GDU, PRESET_STEAM,
+    State, PRESET_GDU, PRESET_STEAM,
 };
 
 /// Resultado de probar las reglas de un mando con `udevadm info`.
@@ -240,7 +240,7 @@ impl cosmic::Application for App {
             .unwrap_or_else(Task::none);
         let mut tasks = vec![title, app.refresh(false, true), app.refresh_metadata()];
         match std::env::var("UDEV_RULE_GENERATOR_GUI_OPEN").as_deref() {
-            Ok("hidden") => app.open_page(ContextPage::Hidden),
+            Ok("hidden") => tasks.push(app.open_page(ContextPage::Hidden)),
             Ok("installed") => tasks.push(app.open_page(ContextPage::Installed)),
             Ok("test") => tasks.push(app.open_page(ContextPage::RulesTest)),
             _ => {}
@@ -280,7 +280,7 @@ impl cosmic::Application for App {
     }
 
     fn on_context_drawer(&mut self) -> Task<Self::Message> {
-        if !self.core.window.show_context {
+        if !self.core.show_context() {
             self.page = None;
             self.device_test = None;
         }
@@ -943,7 +943,7 @@ impl App {
     // --- Archivos ---
 
     fn backup_filter() -> FileFilter {
-        FileFilter::new(tr!("Copias de seguridad (.tar.gz)"))
+        FileFilter::new(&tr!("Copias de seguridad (.tar.gz)"))
             .glob("*.tar.gz")
             .glob("*.tgz")
     }
@@ -994,7 +994,7 @@ impl App {
     fn pick_preset(&mut self, preset_id: String) -> Task<Message> {
         let preset = preset_by_id(&preset_id);
         cosmic::task::future(async move {
-            let filter = FileFilter::new(tr!("Archivos ZIP y TAR.GZ"))
+            let filter = FileFilter::new(&tr!("Archivos ZIP y TAR.GZ"))
                 .glob("*.zip")
                 .glob("*.tar.gz")
                 .glob("*.tgz");

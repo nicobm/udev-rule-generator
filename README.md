@@ -51,7 +51,7 @@ The optional upstream rule packages are installed separately; see [External Rule
 1. [Overview](#1-overview)
 2. [Technologies Used](#2-technologies-used)
 3. [Project Layout](#3-project-layout)
-4. [System Dependencies](#4-system-dependencies)
+4. [Build and Runtime Dependencies](#4-build-and-runtime-dependencies)
 5. [Usage (GUI & CLI)](#5-usage-gui--cli)
 6. [External Rule Packages](#6-external-rule-packages)
 7. [Authentication & Files Created](#7-authentication--files-created)
@@ -83,14 +83,14 @@ Copying broad rules from the internet is fragile. `udev-rule-generator` detects 
 - Saved devices registry (`devices.json`) with custom ordering, aliases, icons, and colors.
 - Per-device USB connect/disconnect button via the kernel `port/disable` interface (Linux 6.0+) or `authorized` attribute.
 - Automatic language detection for English (US/UK) and Spanish.
-- 100% pure Rust workspace (no Python dependencies at runtime or build time), with unsafe code forbidden in the GUI crate.
+- 100% Rust workspace (no Python dependencies at runtime or build time), with unsafe code forbidden in the GUI crate. The current COSMIC/Wayland stack still links the C library `libxkbcommon`; see [Build and Runtime Dependencies](#4-build-and-runtime-dependencies).
 
 ---
 
 ## 2. Technologies Used
 
 - **Language:** 100% pure Rust (Edition 2021, MSRV 1.93), including all developer and verification tools in [`tools/`](tools/).
-- **GUI:** COSMIC via `libcosmic` (iced), without GTK, GLib, or libadwaita bindings in the application crates. `src/gui` declares `#![forbid(unsafe_code)]`.
+- **GUI:** COSMIC via `libcosmic` (iced), without GTK, GLib, or libadwaita bindings in the application crates. `src/gui` declares `#![forbid(unsafe_code)]`. The underlying Wayland stack links `libxkbcommon` (a C library); see Section 4.
 - **Privilege Elevation:** `pkexec` invoking the Rust binary in `--helper` mode — no shell helper scripts.
 - **Packaging:** native Cargo build; binaries and desktop assets are installed directly into the system.
 
@@ -125,10 +125,56 @@ udev-rule-generator/
 
 ---
 
-## 4. System Dependencies
+## 4. Build and Runtime Dependencies
 
-- **Build:** Rust 1.93+ with Cargo, `pkg-config`, and the `xkbcommon` development files required by the Wayland stack used by `libcosmic`.
-- **Runtime:** a Wayland graphical session for the COSMIC interface, `udevadm`, `pkexec` with a polkit agent, and `notify-send` for desktop notifications.
+### System dependencies (build)
+
+| Dependency | Why it is needed | Fedora package | Debian/Ubuntu package |
+| --- | --- | --- | --- |
+| Rust 1.93+ (`rustc`, `cargo`) | Toolchain used by the workspace (`rust-version = "1.93"`) | `rust` and `cargo`, or install with `rustup` | `rustc` and `cargo`, or install with `rustup` |
+| C compiler/linker (`cc`, usually `gcc`) | Links the final Rust binaries | `gcc` | `gcc` |
+| `pkg-config` | Lets the build scripts locate `xkbcommon` | `pkgconf-pkg-config` | `pkg-config` |
+| `libxkbcommon` development files | Required by the `libcosmic`/iced Wayland keyboard stack (`xkbcommon` and `smithay-client-toolkit` crates) | `libxkbcommon-devel` | `libxkbcommon-dev` |
+| `git` | Cargo fetches the pinned `libcosmic` git dependency from GitHub | `git` | `git` |
+| Network access on the first build | Cargo downloads crates from crates.io and `libcosmic` from GitHub; later builds use the local Cargo cache and `Cargo.lock` | — | — |
+
+On Fedora, the native packages can be installed with:
+
+```bash
+sudo dnf install gcc pkgconf-pkg-config libxkbcommon-devel git
+```
+
+Install Rust 1.93 or newer separately with `rustup` if the distribution package is older.
+
+### System dependencies (runtime)
+
+| Dependency | Why it is needed | Fedora package | Debian/Ubuntu package |
+| --- | --- | --- | --- |
+| Wayland session/compositor | Displays the COSMIC GUI window | COSMIC session | COSMIC session or another Wayland compositor |
+| `libxkbcommon.so.0` | Shared library linked by the GUI binary for keyboard handling | `libxkbcommon` | `libxkbcommon0` |
+| `udevadm` | Detects controllers, monitors udev events, and reloads rules | `systemd-udev` | `udev` |
+| `pkexec` + polkit agent | Shows the administrator authentication dialog for privileged operations | `polkit` | `polkitd` / `policykit-1` |
+| `notify-send` | Sends desktop notifications when controllers connect or disconnect | `libnotify` | `libnotify-bin` |
+| D-Bus session bus + XDG desktop portal with a file-chooser backend | Provides the native open/save file dialogs through `xdg-portal` | `dbus-broker`/`dbus-daemon` and `xdg-desktop-portal` + a backend such as `xdg-desktop-portal-cosmic` | `dbus` and `xdg-desktop-portal` + a backend such as `xdg-desktop-portal-cosmic` |
+
+The CLI does not use Wayland, `libxkbcommon`, or `notify-send`, but it still uses `udevadm` and `pkexec` for device detection and rule installation.
+
+### Cargo dependencies (direct)
+
+The compiled binaries embed their Rust dependencies, so **Cargo is not required to run an installed binary**. Cargo is needed to build from source or to run with `cargo run`; `Cargo.lock` pins every direct and transitive crate, including the exact `libcosmic` git revision.
+
+| Workspace crate | Direct Cargo dependencies |
+| --- | --- |
+| `udev-rule-generator-core` | `serde_json`, `regex`, `unicode-normalization`, `sha2`, `sha1`, `tar`, `flate2`, `zip`, `indexmap`, `textwrap`; dev-dependency: `tempfile` |
+| `udev-rule-generator` (CLI) | `udev-rule-generator-core` |
+| `udev-rule-generator-gui` (GUI) | `udev-rule-generator-core`, `indexmap`, `libcosmic` (git, features `winit`, `tokio`, `wayland`, `xdg-portal`, `multi-window`); dev-dependency: `tempfile` |
+| `udev-rule-generator-tools` | `serde_json` |
+
+Workspace-level dependency versions are declared in [`Cargo.toml`](Cargo.toml) and resolved in [`Cargo.lock`](Cargo.lock).
+
+### Note on C libraries
+
+Although all application and tool crates are written in Rust, and `src/gui` denies unsafe code with `#![forbid(unsafe_code)]`, the current `libcosmic` → `iced_winit` → `xkbcommon`/`smithay-client-toolkit` Wayland stack links the C library **`libxkbcommon`**. Because of that, the GUI needs `libxkbcommon-devel` at build time and `libxkbcommon.so.0` at runtime. This is not a direct dependency of this repository's code, but it is a real transitive dependency of the built GUI binary. Removing it would require changing or replacing the Wayland/COSMIC stack; the CLI binary does not link it.
 
 ---
 
