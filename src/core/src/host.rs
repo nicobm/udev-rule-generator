@@ -303,7 +303,7 @@ impl HostApi for SystemHost {
         }
     }
 
-    fn read_text(&self, path: &Path, timeout: f64) -> Result<String, HostError> {
+    fn read_text(&self, path: &Path, _timeout: f64) -> Result<String, HostError> {
         fs::read_to_string(path).map_err(|error| {
             HostError::new(tr!(
                 "No se pudo leer {path!s}: {error}",

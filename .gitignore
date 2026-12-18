@@ -2,11 +2,6 @@
 /target/
 *.rs.bk
 
-# Flatpak build artifacts
-/.flatpak-builder/
-/build-dir/
-/repo/
-
 # Logs and OS files
 *.log
 .DS_Store

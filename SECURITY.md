@@ -12,8 +12,8 @@ qué se ejecuta y con qué garantías.
   directamente cuando la aplicación ya corre como root.
 - Recarga udev con `udevadm control --reload-rules` y sus `trigger`.
 
-No descarga ni ejecuta código remoto. La versión Flatpak se publica con
-`--unshare=network`.
+No descarga ni ejecuta código remoto. La aplicación se ejecuta de forma nativa,
+sin sandbox, y no reenvía comandos a otro entorno.
 
 ## Ejecución de comandos
 

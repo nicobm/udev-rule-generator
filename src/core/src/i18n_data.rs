@@ -265,7 +265,6 @@ pub static EN: &[(&str, &str)] = &[
     ("Joysticks conectados", "Connected joysticks"),
     ("Joysticks detectados", "Detected joysticks"),
     ("Joysticks detectados y guardados", "Detected and saved joysticks"),
-    ("La aplicación se está ejecutando dentro de un Flatpak, pero no se encontró flatpak-spawn. Revisá la instalación de Flatpak.", "The application is running inside a Flatpak, but flatpak-spawn was not found. Check the Flatpak installation."),
     ("La instalación falló (código {code}).", "Installation failed (code {code})."),
     ("La lista se actualiza sola al conectar o desconectar un mando.  Elegí uno para crear su regla udev.", "The list updates automatically when a controller is connected or disconnected.  Choose one to create its udev rule."),
     ("La regla de {name} ya está {state}.", "The rule for {name} is already {state}."),

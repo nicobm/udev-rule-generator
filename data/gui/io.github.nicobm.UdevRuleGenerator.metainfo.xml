@@ -22,14 +22,14 @@
     <ul>
       <li>Detección de mandos USB y Bluetooth con udevadm.</li>
       <li>Reglas de permiso con MODE 0660 y TAG uaccess.</li>
-      <li>Detección automática al conectar un mando y notificaciones de GNOME; se omiten si Steam está corriendo.</li>
+      <li>Detección automática al conectar un mando y notificaciones de escritorio; se omiten si Steam está corriendo.</li>
       <li>Dispositivos guardados para activar o desactivar sus reglas sin conectarlos.</li>
       <li>Botón de conectar/desconectar USB por dispositivo, con confirmación.</li>
       <li>Solo se listan los mandos con VID y PID válidos.</li>
       <li>Ocultar dispositivos guardados y recuperarlos desde el menú Dispositivos ocultos.</li>
       <li>Paquetes opcionales steam-devices y game-devices-udev.</li>
-      <li>Instalación con el diálogo de autenticación de polkit de GNOME.</li>
-      <li>Interfaz de terminal y aplicación GTK4/libadwaita.</li>
+      <li>Instalación con el diálogo de autenticación de polkit.</li>
+      <li>Interfaz de terminal y aplicación COSMIC (libcosmic).</li>
       <li>Cierra la ventana principal con Esc.</li>
     </ul>
     <p xml:lang="en">
@@ -44,14 +44,14 @@
     <ul>
       <li xml:lang="en">USB and Bluetooth controller detection with udevadm.</li>
       <li xml:lang="en">Permission rules with MODE 0660 and the uaccess tag.</li>
-      <li xml:lang="en">Automatic detection when a controller is connected and GNOME notifications.</li>
+      <li xml:lang="en">Automatic detection when a controller is connected and desktop notifications.</li>
       <li xml:lang="en">Saved devices whose rules can be enabled or disabled without connecting them.</li>
       <li xml:lang="en">Per-device USB power button, with confirmation.</li>
       <li xml:lang="en">Only controllers with a valid VID and PID are listed.</li>
       <li xml:lang="en">Hide saved devices and restore them from the Hidden devices menu.</li>
       <li xml:lang="en">Optional steam-devices and game-devices-udev packages.</li>
-      <li xml:lang="en">Installation through the GNOME polkit authentication dialog.</li>
-      <li xml:lang="en">Terminal interface and GTK4/libadwaita application.</li>
+      <li xml:lang="en">Installation through the polkit authentication dialog.</li>
+      <li xml:lang="en">Terminal interface and COSMIC (libcosmic) application.</li>
       <li xml:lang="en">Closes the main window with Esc.</li>
     </ul>
   </description>
@@ -71,15 +71,13 @@
     <release version="1.19.0" date="2026-12-03">
       <description>
         <p>
-          Disables network access for the whole Flatpak with
-          --unshare=network, so neither the GUI nor the CLI can download
-          anything at runtime.
+          The GUI and the CLI have no runtime network access, so neither can
+          download anything at runtime.
         </p>
         <p>
-          The manifest now downloads and retains the stable release ZIP of
-          each external rule project. The external-rule updater is gone: the
-          app discovers every .rules file inside a ZIP and only copies or
-          deletes those files.
+          Retains the pinned stable release ZIP of each external rule project.
+          The external-rule updater is gone: the app discovers every .rules
+          file inside a ZIP and only copies or deletes those files.
         </p>
         <p>
           Replaces each external-rule refresh button with a folder button that
@@ -122,10 +120,8 @@
     <release version="1.17.6" date="2026-12-01">
       <description>
         <p>
-          Uses Vulkan with Mesa's lavapipe in virtual machines, closes the main
-          window with Esc, and is distributed only as a Flatpak: the website,
-          the native install scripts and their documentation are gone. The
-          Flatpak build wrapper is now build-flatpak.py.
+          Uses Vulkan with Mesa's lavapipe in virtual machines and closes the
+          main window with Esc.
         </p>
       </description>
     </release>
@@ -221,9 +217,9 @@
     <release version="1.15.0" date="2026-11-27">
       <description>
         <p>
-          Detects Steam native and Flatpak. While Steam is running, connection
-          messages are left to Steam; otherwise a single GNOME notification is
-          shown for controller connections and disconnections.
+          Detects Steam running natively. While Steam is running, connection
+          messages are left to Steam; otherwise a single desktop notification
+          is shown for controller connections and disconnections.
         </p>
       </description>
     </release>
@@ -299,16 +295,6 @@
           directly when needed, and keeps the button visible but disabled for
           saved USB devices that are not connected. The power icon now follows
           the theme foreground color.
-        </p>
-      </description>
-    </release>
-    <release version="1.14.1" date="2026-11-27">
-      <description>
-        <p>
-          Stops installing the custom symbolic action icons in share/icons
-          during the Flatpak build. They are already loaded from the
-          application package, and this removes the non-allowed export
-          filename warnings.
         </p>
       </description>
     </release>
@@ -939,16 +925,7 @@
       <description>
         <p>
           Prints a short startup message with the app version and a final
-          Closing message, so running from the terminal or Flatpak is not
-          silent.
-        </p>
-      </description>
-    </release>
-    <release version="0.12.3" date="2026-11-26">
-      <description>
-        <p>
-          Grants the Flatpak GPU device permission, so GTK can use hardware
-          acceleration and Mesa no longer reports missing DRI/Zink devices.
+          Closing message, so running from the terminal is not silent.
         </p>
       </description>
     </release>

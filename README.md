@@ -1,23 +1,50 @@
 # udev-rule-generator
 
-A Linux tool written in Rust (GTK4/libadwaita) that detects joysticks and gamepads and creates udev rules to **enable** them. Each saved device has exactly two states: its rule is enabled or disabled. The GTK4/libadwaita desktop application is the primary interface; the terminal interface exposes the same operations for scripting and headless use.
+A Linux tool written in Rust with a COSMIC (`libcosmic`/iced) desktop interface that detects joysticks and gamepads and creates udev rules to **enable** them. Each saved device has exactly two states: its rule is enabled or disabled. The COSMIC desktop application is the primary interface; the terminal interface exposes the same operations for scripting and headless use.
 
-The app **never installs rules automatically**. It only writes to `/etc/udev/rules.d` after you choose a rule and authenticate through the GNOME polkit dialog. No password is stored.
+The app **never installs rules automatically**. It only writes to `/etc/udev/rules.d` after you choose a rule and authenticate through the system polkit dialog. No password is stored.
 
-## How to build
+## How to build and install
 
-Build and install the Flatpak:
-
-```bash
-flatpak-builder --user --install --force-clean build-dir flatpak/io.github.nicobm.UdevRuleGenerator.yml
-flatpak run io.github.nicobm.UdevRuleGenerator
-```
-
-Or build natively with Cargo:
+Build the workspace natively with Cargo:
 
 ```bash
-cargo build --release
+cargo build --release --workspace
 ```
+
+Install the binaries and desktop assets into the system:
+
+```bash
+sudo install -d \
+  /usr/local/bin \
+  /usr/local/share/applications \
+  /usr/local/share/metainfo \
+  /usr/local/share/icons/hicolor/scalable/apps \
+  /usr/local/share/icons/hicolor/scalable/actions
+
+sudo install -m755 \
+  target/release/udev-rule-generator \
+  target/release/udev-rule-generator-gui \
+  /usr/local/bin/
+
+sudo install -m644 \
+  data/gui/io.github.nicobm.UdevRuleGenerator.desktop \
+  /usr/local/share/applications/
+
+sudo install -m644 \
+  data/gui/io.github.nicobm.UdevRuleGenerator.metainfo.xml \
+  /usr/local/share/metainfo/
+
+sudo install -m644 \
+  data/gui/icons/hicolor/scalable/apps/io.github.nicobm.UdevRuleGenerator.svg \
+  /usr/local/share/icons/hicolor/scalable/apps/
+
+sudo install -m644 \
+  data/gui/icons/hicolor/scalable/actions/*.svg \
+  /usr/local/share/icons/hicolor/scalable/actions/
+```
+
+The optional upstream rule packages are installed separately; see [External Rule Packages](#6-external-rule-packages).
 
 ## Index
 
@@ -39,11 +66,11 @@ cargo build --release
 
 ![udev-rule-generator demo](docs/demo.gif)
 
-**Demo recorded with udev-rule-generator v1.11.10.** It shows the GTK4 application detecting controllers, editing aliases, changing icons and colors, and reordering device cards with drag and drop.
+**Demo recorded with udev-rule-generator v1.11.10.** It shows the application detecting controllers, editing aliases, changing icons and colors, and reordering device cards with drag and drop.
 
 ### What it solves
 
-Controller support on Linux depends on udev rules that grant the active user access to each device. Many distributions do not ship rules for every controller, and some do not package rule sets such as [`game-devices-udev`](https://codeberg.org/fabiscafe/game-devices-udev), [`steam-devices`](https://github.com/ValveSoftware/steam-devices), or [`udev-joystick-blacklist`](https://github.com/denilsonsa/udev-joystick-blacklist) at all — especially on immutable systems like Fedora Silverblue.
+Controller support on Linux depends on udev rules that grant the active user access to each device. Many distributions do not ship rules for every controller, and some do not package rule sets such as [`game-devices-udev`](https://codeberg.org/fabiscafe/game-devices-udev), [`steam-devices`](https://github.com/ValveSoftware/steam-devices), or [`udev-joystick-blacklist`](https://github.com/denilsonsa/udev-joystick-blacklist) at all — especially on immutable systems.
 
 Copying broad rules from the internet is fragile. `udev-rule-generator` detects the controller that is actually connected, generates a narrow rule for it, and installs only that rule after polkit authentication. Saved devices can be enabled, disabled, or hidden later even when disconnected.
 
@@ -56,16 +83,16 @@ Copying broad rules from the internet is fragile. `udev-rule-generator` detects 
 - Saved devices registry (`devices.json`) with custom ordering, aliases, icons, and colors.
 - Per-device USB connect/disconnect button via the kernel `port/disable` interface (Linux 6.0+) or `authorized` attribute.
 - Automatic language detection for English (US/UK) and Spanish.
-- 100% pure Rust workspace (no Python dependencies at runtime or build time).
+- 100% pure Rust workspace (no Python dependencies at runtime or build time), with unsafe code forbidden in the GUI crate.
 
 ---
 
 ## 2. Technologies Used
 
-- **Language:** 100% pure Rust (Edition 2021, MSRV 1.85), including all developer and verification tools in [`tools/`](tools/).
-- **GUI:** GTK4 + libadwaita (`gtk4-rs`, `libadwaita`).
-- **Privilege Elevation:** `pkexec` (and `flatpak-spawn --host pkexec` inside Flatpak) invoking the Rust binary in `--helper` mode — no shell helper scripts.
-- **Packaging:** Flatpak (`org.gnome.Platform//51`, `org.gnome.Sdk//51`, `org.freedesktop.Sdk.Extension.rust-stable`).
+- **Language:** 100% pure Rust (Edition 2021, MSRV 1.93), including all developer and verification tools in [`tools/`](tools/).
+- **GUI:** COSMIC via `libcosmic` (iced), without GTK, GLib, or libadwaita bindings in the application crates. `src/gui` declares `#![forbid(unsafe_code)]`.
+- **Privilege Elevation:** `pkexec` invoking the Rust binary in `--helper` mode — no shell helper scripts.
+- **Packaging:** native Cargo build; binaries and desktop assets are installed directly into the system.
 
 ---
 
@@ -82,8 +109,6 @@ udev-rule-generator/
 ├── VERSION
 ├── data/                              # GUI icons, .desktop, and metainfo XML
 ├── docs/                              # Demo recording and port notes (docs/port/)
-├── flatpak/
-│   └── io.github.nicobm.UdevRuleGenerator.yml
 ├── tools/                             # Pure-Rust maintainer & test tools
 │   ├── Cargo.toml
 │   ├── fixtures/                      # udevadm test fixtures
@@ -91,21 +116,19 @@ udev-rule-generator/
 │   ├── i18n-es-en.json                # Spanish-to-English translation table
 │   └── src/bin/
 │       ├── gen_i18n.rs                # Generates src/core/src/i18n_data.rs
-│       ├── pin_manifest_sources.rs    # Pins upstream preset ZIPs & SHA-256
 │       └── test_build.rs              # Native CLI golden & helper test runner
 └── src/
     ├── core/                          # udev-rule-generator-core: detection, rules, presets, backup
     ├── cli/                           # udev-rule-generator: terminal interface & --helper
-    └── gui/                           # udev-rule-generator-gui: GTK4/libadwaita interface
+    └── gui/                           # udev-rule-generator-gui: COSMIC interface
 ```
 
 ---
 
 ## 4. System Dependencies
 
-- **Flatpak build:** `flatpak`, `flatpak-builder`, `org.gnome.Platform//51`, `org.gnome.Sdk//51`, and `org.freedesktop.Sdk.Extension.rust-stable`.
-- **Native Cargo build:** Rust 1.85+, `gcc`, `pkg-config`, `gtk4-devel`, and `libadwaita-devel`.
-- **Runtime:** Wayland, `udevadm`, `pkexec` (polkit agent).
+- **Build:** Rust 1.93+ with Cargo, `pkg-config`, and the `xkbcommon` development files required by the Wayland stack used by `libcosmic`.
+- **Runtime:** a Wayland graphical session for the COSMIC interface, `udevadm`, `pkexec` with a polkit agent, and `notify-send` for desktop notifications.
 
 ---
 
@@ -114,7 +137,9 @@ udev-rule-generator/
 ### GUI
 
 ```bash
-flatpak run io.github.nicobm.UdevRuleGenerator
+udev-rule-generator --gui
+# or directly:
+udev-rule-generator-gui
 ```
 
 Press `Esc` to close the main window. Hovering a device card reveals the alias editor (pencil/X), hide button (eye), and USB connect/disconnect button (when applicable). The left square opens icon/color customization, and the three-dot handle reorders cards via drag and drop.
@@ -124,55 +149,67 @@ Press `Esc` to close the main window. Hovering a device card reveals the alias e
 Interactive mode:
 
 ```bash
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator
+udev-rule-generator
 ```
 
 Non-interactive commands:
 
 ```bash
 # List detected and saved controllers
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --list
+udev-rule-generator --list
 
 # Preview generated rule without writing
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --device 1 --dry-run
+udev-rule-generator --device 1 --dry-run
 
 # Install an enable rule for 045e:02fd (Xbox One)
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --device 045e:02fd --yes
+udev-rule-generator --device 045e:02fd --yes
 
 # Install an external rule package (steam, game-devices, blacklist, or all)
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --presets steam
+udev-rule-generator --presets steam
 
 # Manage saved devices, aliases, backups, and installed rules
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --known
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --enable-known 045e:02fd --yes
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --disable-known 045e:02fd --yes
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --hide-known 045e:02fd
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --unhide-known 045e:02fd
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --alias 045e:02fd "Xbox rojo"
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --unalias "Xbox rojo"
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --export backup.tar.gz
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --import backup.tar.gz --yes
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --installed
-flatpak run --command=udev-rule-generator io.github.nicobm.UdevRuleGenerator --remove 10-udev-rule-generator-gamepad-045e-02fd-xbox-wireless-controller.rules
+udev-rule-generator --known
+udev-rule-generator --enable-known 045e:02fd --yes
+udev-rule-generator --disable-known 045e:02fd --yes
+udev-rule-generator --hide-known 045e:02fd
+udev-rule-generator --unhide-known 045e:02fd
+udev-rule-generator --alias 045e:02fd "Xbox rojo"
+udev-rule-generator --unalias "Xbox rojo"
+udev-rule-generator --export backup.tar.gz
+udev-rule-generator --import backup.tar.gz --yes
+udev-rule-generator --installed
+udev-rule-generator --remove 10-udev-rule-generator-gamepad-045e-02fd-xbox-wireless-controller.rules
 ```
 
 ---
 
 ## 6. External Rule Packages
 
-Three optional rule packages are downloaded during Flatpak build, verified by SHA-256, and stored inside `/app/lib/udev-rule-generator/core/data/presets`:
+Three optional rule packages are downloaded from their pinned upstream URLs during native installation and stored inside `/usr/local/share/udev-rule-generator/presets`:
 
 - **[steam-devices](https://github.com/ValveSoftware/steam-devices/)** (`71-steam-input.rules`, `71-steam-vr.rules`) — Valve permissions for Steam Input and SteamVR (`uinput`).
 - **[game-devices-udev](https://codeberg.org/fabiscafe/game-devices-udev)** (`71-*-gdu.rules`, `71-uinput-dev-early-creation.rules`) — Fabian Bornschein's community controller rules.
 - **[udev-joystick-blacklist](https://github.com/denilsonsa/udev-joystick-blacklist)** (`65-these-are-not-joysticks.rules`) — blocks keyboards, mice, tablets, and LED controllers exposed as `/dev/input/js*`.
 
-The installed Flatpak has **no network access**. Rules containing executable `RUN`, `PROGRAM`, or `IMPORT` directives (other than the reviewed Valve `udevadm` command) are skipped.
+Install the pinned archives with:
+
+```bash
+sudo install -d /usr/local/share/udev-rule-generator/presets
+sudo curl -fL -o /usr/local/share/udev-rule-generator/presets/steam-devices.zip \
+  https://github.com/ValveSoftware/steam-devices/archive/refs/tags/v1.0.0.61.zip
+sudo curl -fL -o /usr/local/share/udev-rule-generator/presets/game-devices-udev.zip \
+  https://codeberg.org/fabiscafe/game-devices-udev/archive/1.1.zip
+sudo curl -fL -o /usr/local/share/udev-rule-generator/presets/udev-joystick-blacklist.zip \
+  https://github.com/denilsonsa/udev-joystick-blacklist/archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip
+```
+
+The application itself has **no network access**. Rules containing executable `RUN`, `PROGRAM`, or `IMPORT` directives (other than the reviewed Valve `udevadm` command) are skipped.
 
 ---
 
 ## 7. Authentication & Files Created
 
-When writing to `/etc/udev/rules.d`, the app copies its Rust CLI binary to a temporary directory and runs it via `pkexec --helper` (through `flatpak-spawn --host` inside Flatpak). See [`SECURITY.md`](SECURITY.md) for the threat model.
+When writing to `/etc/udev/rules.d`, the app copies its Rust CLI binary to a temporary directory and runs it via `pkexec --helper`. See [`SECURITY.md`](SECURITY.md) for the threat model.
 
 Files created:
 - `/etc/udev/rules.d/10-udev-rule-generator-gamepad-<vid>-<pid>-<name>.rules` (generated rules)
@@ -202,12 +239,6 @@ Regenerate `src/core/src/i18n_data.rs` from `tools/i18n-es-en.json`:
 cargo run -p udev-rule-generator-tools --bin gen-i18n
 ```
 
-Update pinned preset ZIP checksums in `flatpak/io.github.nicobm.UdevRuleGenerator.yml`:
-
-```bash
-cargo run -p udev-rule-generator-tools --bin pin-manifest-sources
-```
-
 ---
 
 ## 9. Troubleshooting
@@ -217,8 +248,8 @@ cargo run -p udev-rule-generator-tools --bin pin-manifest-sources
   udevadm info --export-db | grep -i -B5 -A20 joystick
   ls -l /dev/input/js* /dev/input/event*
   ```
-  Reconnect the controller. In Flatpak, verify `org.freedesktop.Flatpak` permission is present.
-- **The password dialog does not appear:** Check `pkexec true`. If `pkexec` is missing, install polkit on the host.
+  Reconnect the controller.
+- **The password dialog does not appear:** Check `pkexec true`. If `pkexec` is missing, install polkit.
 - **The rule does not apply:**
   ```bash
   sudo udevadm control --reload-rules

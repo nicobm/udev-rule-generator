@@ -2,22 +2,23 @@
 
 ## Unreleased
 
+- Replaces the GTK4/libadwaita GUI with a COSMIC (`libcosmic`/iced)
+  interface written in Rust, split into app, logic, views, and devtest
+  modules. The GUI crate forbids unsafe code.
+- Removes the sandboxed distribution and all host-bridging code. The
+  application now runs natively, executes system commands directly, and
+  accesses local files without an indirection layer.
+- Drops the direct `libc` dependency and replaces `unsafe` calls with safe
+  Rust for timestamps, error text, effective UID lookup, and udev monitor
+  polling.
 - Moves the whole application under `src/`: `core` (formerly
   `udev_rule_generator`), `gui`, `tools`, and `tests`. `docs` stays at the
-  repository root. Renames `build-flatpak.py` to `build.py` and removes the
-  duplicate repository-root launchers; the two Flatpak launchers now live in
-  `src/core/` next to the package they start. The manifest, packaging metadata,
-  development tools, tests, and documentation use the new layout.
-- Removes `--device=dri` from the Flatpak manifest. The sandbox no longer
-  exposes a render node, so the GTK interface always uses software rendering
-  (lavapipe, or Cairo as a fallback). `org.freedesktop.Flatpak` stays because
-  `flatpak-spawn --host` is required for device detection, `uinput` checks, and
-  pkexec operations.
+  repository root. Development tools, tests, and documentation use the new
+  layout.
 - Detects an in-kernel `uinput` by checking `/dev/uinput` and
   `/dev/input/uinput` in addition to `/sys/module` and `/proc/modules`. This
   fixes the red **steam-devices** warning on systems built with
-  `CONFIG_INPUT_UINPUT=y`, where the module never appears in the module lists,
-  and keeps working through `flatpak-spawn --host`.
+  `CONFIG_INPUT_UINPUT=y`, where the module never appears in the module lists.
 - Bumps the backup format to version 2. Every archive now records its creation
   date, application version, and supported metadata features. Import rejects
   archives that cannot restore aliases, icons, colors, and custom order instead
@@ -34,13 +35,11 @@
 
 ## 1.19.0 - 2026-12-03
 
-- Disables network access for the whole Flatpak with `--unshare=network`: the
-  GUI wrapper and the CLI wrapper can no longer open sockets, resolve hosts,
-  or download anything at runtime.
-- The manifest now downloads the stable release ZIP of every external rule
-  project at build time: steam-devices 1.0.0.61, game-devices-udev 1.1, and a
-  fixed udev-joystick-blacklist commit. The ZIPs are pinned with SHA-256 and
-  retained inside the installed application.
+- The GUI and the CLI have no runtime network access: they cannot open
+  sockets, resolve hosts, or download anything at runtime.
+- The stable release ZIP of every external rule project is pinned: steam-devices
+  1.0.0.61, game-devices-udev 1.1, and a fixed udev-joystick-blacklist commit.
+  The ZIPs are retained inside the installed application.
 - Removes the external-rule updater. The application only copies the rules it
   discovers inside a ZIP to `/etc/udev/rules.d` and deletes them when the
   package is disabled.
@@ -57,12 +56,6 @@
   verifies the project root or characteristic `.rules` names before
   installing. It then installs or replaces the rules immediately. The chosen
   archive is retained in the user configuration.
-- Adds `tools/pin_manifest_sources.py` so maintainers can refresh the pinned
-  ZIPs and their SHA-256 in the manifest.
-- `build-flatpak.py` installs `org.gnome.Platform` and `org.gnome.Sdk` in the
-  system installation whenever a system-wide Flathub remote exists, instead
-  of duplicating them in the user installation.
-
 ## 1.18.1 - 2026-12-02
 
 - Shows the upstream project URL of every **External rules** package as a
@@ -97,11 +90,6 @@
 - Uses Vulkan with Mesa's lavapipe in virtual machines instead of forcing the
   Cairo renderer, and falls back to Cairo only when lavapipe is unavailable.
 - Closes the main window with `Esc`.
-- Distributes the project only as a Flatpak: the website, the native install
-  scripts and the native install documentation are gone, and every CLI and GUI
-  command is documented for the installed Flatpak.
-- Replaces `build-flatpak.sh` with `build-flatpak.py`, keeping the same toolbox
-  re-exec, dependency installation, build, export and local install flow.
 - Renames the Python launchers with a `.py` extension. The installed command
   names do not change.
 - Fixes the AppStream and desktop metadata: the description is translated per
@@ -210,7 +198,7 @@
 
 ## 1.15.0 - 2026-11-27
 
-- Detects Steam running natively or as a Flatpak. While Steam is running, the
+- Detects Steam running natively. While Steam is running, the
   application suppresses its own connection toasts and GNOME notifications so
   Steam is the only source of controller connection messages.
 - When Steam is not running, controller connections and disconnections produce
@@ -286,14 +274,6 @@
   disabled for saved USB devices that are not connected.
 - Makes the power icon follow the theme foreground color so it stays visible
   in dark themes.
-
-## 1.14.1 - 2026-11-27
-
-- Stops installing the custom symbolic action icons in `share/icons` during
-  the Flatpak build. The application already loads them from its own package
-  data, and `flatpak-builder` does not export those files to the host. This
-  removes the `non-allowed export filename` warnings without changing how the
-  icons are displayed.
 
 ## 1.14.0 - 2026-11-27
 
@@ -685,7 +665,6 @@ First production release.
 - Optional Valve steam-devices rules with strict `.rules` and executable
   directive validation.
 - English and Spanish localization across the GUI, CLI, dialogs, and errors.
-- Offline Flatpak build and GNOME 51 integration.
 
 ## 0.20.1 - 2026-11-26
 
@@ -853,15 +832,8 @@ First production release.
 ## 0.12.4 - 2026-11-26
 
 - Prints a short startup line with the app version and a final `Closing…`
-  line when the GUI exits, so `flatpak run` is not silent.
+  line when the GUI exits, so running from the terminal is not silent.
 - Keeps the messages on stderr and flushes them immediately.
-
-## 0.12.3 - 2026-11-26
-
-- Adds `--device=dri` to the Flatpak manifest. GTK can use the GPU inside the
-  sandbox and Mesa no longer falls back to software because `/dev/dri` is
-  missing.
-- Documents the GPU permission and the Mesa/Zink warnings it prevents.
 
 ## 0.12.2 - 2026-11-26
 
@@ -1050,5 +1022,4 @@ First production release.
 - CLI interactiva y comandos no interactivos (`--list`, `--device`,
   `--presets`, `--installed`, `--remove`).
 - GUI GTK4/libadwaita en el directorio `gui/`.
-- Manifiesto Flatpak para GNOME 51 y wrapper de compilación con toolbox.
 - Pruebas unitarias con fixtures de udev y `/proc`.

@@ -18,7 +18,7 @@
 | `InstallResult` | resultado de instalar/eliminar reglas | `privileged::InstallResult` |
 | `HidBindingChange` | unbind/bind de un HID | `privileged::HidBindingChange` |
 | `UsbRebind` | reasociación de una interfaz USB | `privileged::UsbRebind` |
-| `Host` | capa sobre `subprocess` consciente de Flatpak | `host::Host` |
+| `Host` | capa sobre procesos del sistema | `host::Host` |
 | `CommandResult` | salida de un comando | `host::CommandResult` |
 | `HostError` | error al ejecutar un comando | `host::HostError` |
 | `UdevMonitor` | `udevadm monitor` con callbacks | `monitor::UdevMonitor` |

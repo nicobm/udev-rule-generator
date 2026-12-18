@@ -55,23 +55,6 @@ Consequences: compilar requiere las cabeceras `gtk4-devel` y
 hover de la versión Python se simplificaron: el orden guardado se respeta al
 listar, pero no hay animación de arrastre.
 
-## ADR-004: El manifiesto Flatpak instala binarios ya compilados
-
-Status: accepted (2026-12-07) — superseded by ADR-006 (las rutas de datos cambiaron)
-
-Context: compilar Rust dentro de `flatpak-builder` exigiría vendorizar todas
-las dependencias de Cargo o depender de una extensión del SDK, y el sandbox no
-tiene red.
-
-Decision: `build.py` compila el workspace en el host/Toolbx (`cargo build
---release`), copia los binarios a `build-bin/` y el manifiesto los instala en
-`/app/bin`. Los datos que la app necesita en tiempo de ejecución (ZIPs de
-reglas, `privileged-helper`, iconos) se siguen instalando desde `python/` y
-`preset-data/`.
-
-Consequences: el build del Flatpak necesita `cargo`, `gcc` y las cabeceras GTK
-en el Toolbx; `build.py` las instala con `dnf`. No hace falta `cargo vendor`.
-
 ## ADR-005: Errores como `Result<_, String>` en la lógica
 
 Status: accepted (2026-12-07)
@@ -93,21 +76,19 @@ Status: accepted (2026-12-07) — reemplaza ADR-001
 
 Context: el port está terminado y verificado. Mantener la implementación
 Python completa duplicaba el código y confundía sobre cuál es la aplicación.
-El pedido fue conservar únicamente `build.py` (instalador Flatpak) y los
-scripts de prueba/herramientas de Python.
+El pedido fue conservar únicamente `build.py` y los scripts de
+prueba/herramientas de Python.
 
 Decision: se eliminó `python/` (core, gui y pyproject). Quedan:
 
 - `build.py` en la raíz.
 - `agent_tools/test_build.py` con las salidas grabadas en
   `agent_tools/golden/cli.json`, los fixtures, la tabla `i18n-es-en.json` y
-  las herramientas (`gen_i18n.py`, `pin_manifest_sources.py`).
+  las herramientas (`gen_i18n.py`).
 - `agent_tools/tests/` con la suite Python original como referencia (no
   ejecutable sin el código retirado).
 - `data/` con lo que la app necesita en ejecución: iconos, `.desktop` y
   metainfo.
-
-El manifiesto pasó a YAML (`io.github.nicobm.UdevRuleGenerator.yml`).
 
 Consequences: `tests/test_build.py` ya no compara contra Python en vivo;
 compara contra las salidas grabadas, que fueron verificadas contra el original

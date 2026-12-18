@@ -8,7 +8,7 @@ Python se retiró; quedan `build.py` y `agent_tools/` (tests, goldens y tools).
 | Unidad | Crate / archivo | Estado | Verificación |
 | --- | --- | --- | --- |
 | i18n (detección + tabla es→en) | `src/core/src/i18n.rs`, `i18n_data.rs` | hecho | tests Rust + `--help` idéntico en ambos idiomas |
-| host (subprocess, Flatpak, staging) | `src/core/src/host.rs` | hecho | tests Rust, CLI diferencial |
+| host (subprocess, staging) | `src/core/src/host.rs` | hecho | tests Rust, CLI diferencial |
 | devices (udevadm/proc, agrupación) | `src/core/src/devices.rs` | hecho | tests Rust, `--list`/`--json` diferencial |
 | rules (generación/validación) | `src/core/src/rules.rs` | hecho | tests Rust, `--device --dry-run` diferencial |
 | userconfig / installed / steam / uinput | `src/core/src/{userconfig,installed,steam,uinput}.rs` | hecho | tests Rust |
@@ -21,7 +21,6 @@ Python se retiró; quedan `build.py` y `agent_tools/` (tests, goldens y tools).
 | monitor (udevadm monitor) | `src/core/src/monitor.rs` | hecho | tests Rust |
 | CLI (argumentos, menús, acciones) | `src/core/src/cli.rs` | hecho | goldens + 36 pruebas nativas |
 | GUI (ventana, tarjetas, presets, diálogos) | `src/gui/src/*.rs` | hecho | arranque manual + `cargo test` |
-| empaquetado Flatpak | `build.py`, manifiesto YAML | adaptado | build de binarios + instalación de datos |
 
 ## Verificación
 
@@ -36,4 +35,3 @@ Python se retiró; quedan `build.py` y `agent_tools/` (tests, goldens y tools).
 
 - Reordenar tarjetas con arrastre animado en la GUI (el orden guardado se
   respeta, sin la animación de la versión Python).
-- Compilar el Flatpak en CI (no hay `flatpak-builder` en este entorno).

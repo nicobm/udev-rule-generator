@@ -1,7 +1,7 @@
 //! Paquetes opcionales de reglas udev incluidas como archivos ZIP.
 //!
-//! Port de `core/presets.py`.  La aplicación no usa la red: el script de
-//! instalación incluye el ZIP de cada proyecto.
+//! Port de `core/presets.py`.  La aplicación no usa la red: la instalación
+//! nativa deja el ZIP de cada proyecto en el directorio de datos.
 
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ pub const GAME_DEVICES_ZIP: &str =
 pub const JOYSTICK_BLACKLIST_ZIP: &str =
     "https://github.com/denilsonsa/udev-joystick-blacklist/archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip";
 
-/// Hosts permitidos para descargar para descargar los ZIP.
+/// Hosts permitidos para descargar los ZIP.
 pub const ALLOWED_HOSTS: &[&str] = &["github.com", "codeberg.org", "codeload.github.com"];
 pub const MAX_RULE_BYTES: usize = 1_000_000;
 pub const MAX_ARCHIVE_BYTES: usize = 50_000_000;
