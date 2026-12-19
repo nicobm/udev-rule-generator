@@ -43,6 +43,18 @@ fn embedded_icon(name: &str) -> Option<&'static [u8]> {
         "xbox-symbolic" => embedded!("xbox-symbolic"),
         "steam-symbolic" => embedded!("steam-symbolic"),
         "dpad-symbolic" => embedded!("dpad-symbolic"),
+        "open-menu-symbolic" => embedded!("open-menu-symbolic"),
+        "window-minimize-symbolic" => embedded!("window-minimize-symbolic"),
+        "window-maximize-symbolic" => embedded!("window-maximize-symbolic"),
+        "window-restore-symbolic" => embedded!("window-restore-symbolic"),
+        "window-close-symbolic" => embedded!("window-close-symbolic"),
+        "document-edit-symbolic" => embedded!("document-edit-symbolic"),
+        "system-shutdown-symbolic" => embedded!("system-shutdown-symbolic"),
+        "system-reboot-symbolic" => embedded!("system-reboot-symbolic"),
+        "view-conceal-symbolic" => embedded!("view-conceal-symbolic"),
+        "view-reveal-symbolic" => embedded!("view-reveal-symbolic"),
+        "folder-open-symbolic" => embedded!("folder-open-symbolic"),
+        "user-trash-symbolic" => embedded!("user-trash-symbolic"),
         _ => return None,
     })
 }

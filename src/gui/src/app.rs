@@ -102,6 +102,9 @@ pub enum Message {
     Noop,
     CheckTheme,
     ThemePreference(Option<bool>),
+    WindowMinimize,
+    WindowMaximize,
+    WindowClose,
     Error(String),
     ToastClosed(ToastId),
     // Detección
@@ -241,6 +244,9 @@ impl cosmic::Application for App {
             dark_theme: flags.dark,
             portal_preference: None,
         };
+        app.core.window.show_close = false;
+        app.core.window.show_maximize = false;
+        app.core.window.show_minimize = false;
         app.set_header_title(tr!(APP_NAME));
         let title = app
             .core
@@ -263,9 +269,33 @@ impl cosmic::Application for App {
     }
 
     fn header_end(&self) -> Vec<Element<'_, Self::Message>> {
-        vec![widget::button::icon(crate::views::icon_handle("open-menu-symbolic"))
-            .on_press(Message::ShowPage(ContextPage::Menu))
-            .into()]
+        let maximize_icon = if self.core.window.is_maximized {
+            "window-restore-symbolic"
+        } else {
+            "window-maximize-symbolic"
+        };
+        vec![
+            widget::button::icon(crate::views::icon_handle("open-menu-symbolic"))
+                .padding(8)
+                .class(cosmic::theme::Button::HeaderBar)
+                .on_press(Message::ShowPage(ContextPage::Menu))
+                .into(),
+            widget::button::icon(crate::views::icon_handle("window-minimize-symbolic"))
+                .padding(8)
+                .class(cosmic::theme::Button::HeaderBar)
+                .on_press(Message::WindowMinimize)
+                .into(),
+            widget::button::icon(crate::views::icon_handle(maximize_icon))
+                .padding(8)
+                .class(cosmic::theme::Button::HeaderBar)
+                .on_press(Message::WindowMaximize)
+                .into(),
+            widget::button::icon(crate::views::icon_handle("window-close-symbolic"))
+                .padding(8)
+                .class(cosmic::theme::Button::HeaderBar)
+                .on_press(Message::WindowClose)
+                .into(),
+        ]
     }
 
     fn view(&self) -> Element<'_, Self::Message> {
@@ -322,6 +352,15 @@ impl cosmic::Application for App {
             Message::ThemePreference(preference) => {
                 self.portal_preference = preference;
                 return self.sync_theme();
+            }
+            Message::WindowMinimize => return self.core.minimize(None),
+            Message::WindowMaximize => return self.core.toggle_maximize(None),
+            Message::WindowClose => {
+                return self
+                    .core
+                    .main_window_id()
+                    .map(cosmic::iced::window::close)
+                    .unwrap_or_else(Task::none);
             }
             Message::Error(error) => {
                 self.busy = false;
