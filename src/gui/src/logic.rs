@@ -308,23 +308,6 @@ pub fn collect_master_switches(
     switches
 }
 
-/// Estado pendiente que hay que guardar para una regla externa.
-///
-/// `visible` es el estado actual del interruptor (lo que ve el usuario),
-/// `active` el valor que impone el maestro y `available` si la regla puede
-/// funcionar (steam-devices necesita uinput). `None` significa "sin cambio".
-pub fn preset_pending(visible: bool, active: bool, available: bool) -> Option<bool> {
-    if active && !available {
-        return None;
-    }
-    if visible == active {
-        None
-    } else {
-        Some(active)
-    }
-}
-
-
 impl State {
     /// Estado visible de un interruptor de regla externa (pendiente o instalado).
     pub fn preset_active(&self, id: &str) -> bool {
@@ -727,23 +710,6 @@ mod tests {
         for id in [PRESET_STEAM, PRESET_GDU, PRESET_BLACKLIST] {
             assert!(ids.contains(id), "id de preset desconocido: {id}");
         }
-    }
-
-    #[test]
-    fn preset_pending_turns_off_a_visible_switch() {
-        // El caso reportado: el maestro se apaga y una regla externa visible
-        // en ON tiene que quedar en OFF aunque su flag "instalado" sea falso.
-        assert_eq!(preset_pending(true, false, true), Some(false));
-        assert_eq!(preset_pending(true, false, false), Some(false));
-    }
-
-    #[test]
-    fn preset_pending_only_changes_what_differs() {
-        assert_eq!(preset_pending(false, true, true), Some(true));
-        assert_eq!(preset_pending(true, true, true), None);
-        assert_eq!(preset_pending(false, false, true), None);
-        assert_eq!(preset_pending(true, true, false), None);
-        assert_eq!(preset_pending(false, true, false), None);
     }
 
     #[test]
