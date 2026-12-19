@@ -83,6 +83,7 @@ Copying broad rules from the internet is fragile. `udev-rule-generator` detects 
 - Per-device USB connect/disconnect button via the kernel `port/disable` interface (Linux 6.0+) or `authorized` attribute.
 - Automatic language detection for English (US/UK) and Spanish.
 - Automatic light/dark theme detection from the XDG desktop portal, with local fallbacks for LXQt palettes and GTK/KDE settings.
+- Wayland-only COSMIC GUI (requires `WAYLAND_DISPLAY` or `WAYLAND_SOCKET`) rendered with `wgpu`: Vulkan preferred, with OpenGL/GLES fallback.
 - 100% Rust workspace (no Python dependencies at runtime or build time), with unsafe code forbidden in every workspace crate. The current COSMIC/Wayland stack still links the C library `libxkbcommon`; see [Build and Runtime Dependencies](#4-build-and-runtime-dependencies).
 
 ---
@@ -90,7 +91,7 @@ Copying broad rules from the internet is fragile. `udev-rule-generator` detects 
 ## 2. Technologies Used
 
 - **Language:** 100% pure Rust (Edition 2021, MSRV 1.93), including all developer and verification tools in [`tools/`](tools/).
-- **GUI:** COSMIC via `libcosmic` (iced), without GTK, GLib, or libadwaita bindings in the application crates. `src/gui` declares `#![forbid(unsafe_code)]`. The underlying Wayland stack links `libxkbcommon` (a C library); see Section 4.
+- **GUI:** Wayland-only COSMIC interface via `libcosmic` (iced), without GTK, GLib, or libadwaita bindings in the application crates. Rendering uses `wgpu` with Vulkan preferred and OpenGL/GLES fallback. `src/gui` declares `#![forbid(unsafe_code)]`. The underlying Wayland stack links `libxkbcommon` (a C library); see Section 4.
 - **Privilege Elevation:** `pkexec` invoking the Rust binary in `--helper` mode — no shell helper scripts.
 - **Packaging:** native Cargo build; binaries and desktop assets are installed for the current user under `~/.local` without root privileges.
 
@@ -151,6 +152,7 @@ Install Rust 1.93 or newer separately with `rustup` if the distribution package 
 | Dependency | Why it is needed | Fedora package | Debian/Ubuntu package |
 | --- | --- | --- | --- |
 | Wayland session/compositor | Displays the COSMIC GUI window | COSMIC session | COSMIC session or another Wayland compositor |
+| Vulkan runtime/driver, with OpenGL/EGL fallback | Renders the GUI; Vulkan is tried first, then OpenGL/GLES | `vulkan-loader`, `mesa-vulkan-drivers`, `mesa-libEGL` | `libvulkan1`, `mesa-vulkan-drivers`, `libegl1` |
 | `libxkbcommon.so.0` | Shared library linked by the GUI binary for keyboard handling | `libxkbcommon` | `libxkbcommon0` |
 | `udevadm` | Detects controllers, monitors udev events, and reloads rules | `systemd-udev` | `udev` |
 | `pkexec` + polkit agent | Shows the administrator authentication dialog for privileged operations | `polkit` | `polkitd` / `policykit-1` |
@@ -167,7 +169,7 @@ The compiled binaries embed their Rust dependencies, so **Cargo is not required 
 | --- | --- |
 | `udev-rule-generator-core` | `serde_json`, `regex`, `unicode-normalization`, `sha2`, `sha1`, `tar`, `flate2`, `zip`, `indexmap`, `textwrap`; dev-dependency: `tempfile` |
 | `udev-rule-generator` (CLI) | `udev-rule-generator-core` |
-| `udev-rule-generator-gui` (GUI) | `udev-rule-generator-core`, `indexmap`, `libcosmic` (git, features `winit`, `tokio`, `wayland`, `xdg-portal`, `multi-window`); dev-dependency: `tempfile` |
+| `udev-rule-generator-gui` (GUI) | `udev-rule-generator-core`, `indexmap`, `libcosmic` (git, features `wgpu`, `tokio`, `wayland`, `xdg-portal`); dev-dependency: `tempfile` |
 | `udev-rule-generator-tools` | `serde_json` |
 
 Workspace-level dependency versions are declared in [`Cargo.toml`](Cargo.toml) and resolved in [`Cargo.lock`](Cargo.lock).

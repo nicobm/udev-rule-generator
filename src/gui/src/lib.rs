@@ -18,6 +18,20 @@ use udev_rule_generator_core::tr;
 
 /// Punto de entrada de la interfaz gráfica.
 pub fn run() -> Result<i32, String> {
+    let has_wayland = std::env::var_os("WAYLAND_DISPLAY")
+        .filter(|value| !value.is_empty())
+        .is_some()
+        || std::env::var_os("WAYLAND_SOCKET")
+            .filter(|value| !value.is_empty())
+            .is_some();
+    if !has_wayland {
+        return Err(tr!(
+            "udev-rule-generator requiere una sesión Wayland (WAYLAND_DISPLAY o WAYLAND_SOCKET)."
+        ));
+    }
+    // Fuerza el renderer wgpu y limita los backends a Vulkan con fallback a OpenGL/GLES.
+    std::env::set_var("ICED_BACKEND", "wgpu");
+    std::env::set_var("WGPU_BACKEND", "vulkan,gl");
     eprintln!(
         "{}",
         tr!(

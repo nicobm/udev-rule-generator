@@ -246,6 +246,7 @@
   "Importar": "Import",
   "Importar copia de seguridad": "Import backup",
   "Iniciando udev-rule-generator {version}…": "Starting udev-rule-generator {version}…",
+  "udev-rule-generator requiere una sesión Wayland (WAYLAND_DISPLAY o WAYLAND_SOCKET).": "udev-rule-generator requires a Wayland session (WAYLAND_DISPLAY or WAYLAND_SOCKET).",
   "Input gaming": "Input gaming",
   "Instala Steam Input y SteamVR ({count} archivos).": "Installs Steam Input and SteamVR ({count} files).",
   "Instala las {count} reglas de la biblioteca upstream, incluida la creación temprana de uinput.": "Installs the {count} upstream library rules, including early uinput creation.",

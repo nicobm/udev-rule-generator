@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Enforces a Wayland-only GUI and enables the `libcosmic` `wgpu` renderer:
+  Vulkan is preferred and falls back to OpenGL/GLES. The GUI refuses to start
+  without `WAYLAND_DISPLAY` or `WAYLAND_SOCKET`, and GUI startup errors are
+  reported instead of silently ignored.
 - Adds a rootless `udev-rule-generator install` subcommand that installs both
   binaries, the `.desktop` launcher, icons, and metainfo under `~/.local`
   without `sudo`. Preset ZIPs are now also discovered in the XDG user data

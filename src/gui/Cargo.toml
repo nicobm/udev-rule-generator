@@ -21,7 +21,7 @@ indexmap.workspace = true
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic"
 default-features = false
-features = ["winit", "tokio", "wayland", "xdg-portal", "multi-window"]
+features = ["wgpu", "tokio", "wayland", "xdg-portal"]
 
 [dev-dependencies]
 tempfile = "3"
