@@ -5901,7 +5901,6 @@ dependencies = [
  "flate2",
  "indexmap 2.14.2",
  "regex",
- "rustls",
  "rustls-pure",
  "serde_json",
  "sha1",
