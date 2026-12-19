@@ -18,7 +18,6 @@ zip.workspace = true
 indexmap.workspace = true
 textwrap = "0.16"
 ureq.workspace = true
-rustls.workspace = true
 rustls-pure.workspace = true
 
 [dev-dependencies]
