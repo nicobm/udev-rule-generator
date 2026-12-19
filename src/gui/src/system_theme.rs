@@ -50,7 +50,6 @@ const REQUIRED_ICONS: &[&str] = &[
     "window-minimize-symbolic",
     "window-maximize-symbolic",
     "document-edit-symbolic",
-    "view-conceal-symbolic",
 ];
 
 /// Chooses an installed icon theme so standard symbolic icons are available

@@ -43,11 +43,12 @@ fn embedded_icon(name: &str) -> Option<&'static [u8]> {
         "xbox-symbolic" => embedded!("xbox-symbolic"),
         "steam-symbolic" => embedded!("steam-symbolic"),
         "dpad-symbolic" => embedded!("dpad-symbolic"),
-        "open-menu-symbolic" => embedded!("open-menu-symbolic"),
-        "window-minimize-symbolic" => embedded!("window-minimize-symbolic"),
-        "window-maximize-symbolic" => embedded!("window-maximize-symbolic"),
-        "window-restore-symbolic" => embedded!("window-restore-symbolic"),
-        "window-close-symbolic" => embedded!("window-close-symbolic"),
+        _ => return None,
+    })
+}
+
+fn embedded_fallback_icon(name: &str) -> Option<&'static [u8]> {
+    Some(match name {
         "document-edit-symbolic" => embedded!("document-edit-symbolic"),
         "system-shutdown-symbolic" => embedded!("system-shutdown-symbolic"),
         "system-reboot-symbolic" => embedded!("system-reboot-symbolic"),
@@ -69,6 +70,9 @@ pub(crate) fn icon_handle(name: &str) -> widget::icon::Handle {
     }
     if let Some(path) = crate::system_theme::find_icon_path(name) {
         return widget::icon::from_path(path).symbolic(name.ends_with("-symbolic"));
+    }
+    if let Some(bytes) = embedded_fallback_icon(name) {
+        return widget::icon::from_svg_bytes(bytes).symbolic(true);
     }
     named.into()
 }
