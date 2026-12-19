@@ -35,6 +35,8 @@ macro_rules! embedded {
 fn embedded_icon(name: &str) -> Option<&'static [u8]> {
     Some(match name {
         "controller-symbolic" => embedded!("controller-symbolic"),
+        "gamepad-symbolic" => embedded!("gamepad-symbolic"),
+        "face-cool-symbolic" => embedded!("face-cool-symbolic"),
         "joystick-symbolic" => embedded!("joystick-symbolic"),
         "nintendo-switch-symbolic" => embedded!("nintendo-switch-symbolic"),
         "playstation-symbolic" => embedded!("playstation-symbolic"),

@@ -1157,7 +1157,7 @@ fn install_preset_zip(
     Ok((preset.title.clone(), names.len()))
 }
 
-/// Notificación de escritorio (usa `notify-send` si está disponible).
+/// Notificación de escritorio mediante el servicio D-Bus de notificaciones.
 fn notify_device(device: &Joystick, connected: bool) {
     if device.is_ignorable() || device.vendor_id.is_empty() || device.product_id.is_empty() {
         return;
@@ -1179,13 +1179,29 @@ fn notify_device(device: &Joystick, connected: bool) {
         device.identifier()
     );
     std::thread::spawn(move || {
-        let _ = std::process::Command::new("notify-send")
-            .arg("--app-name")
-            .arg(APP_NAME)
-            .arg("--icon")
-            .arg("input-gaming-symbolic")
-            .arg(title)
-            .arg(body)
-            .status();
+        let _ = zbus::block_on(async move {
+            let connection = zbus::Connection::session().await?;
+            let hints = std::collections::HashMap::<String, zbus::Variant<'_>>::new();
+            let notification = (
+                APP_NAME,
+                0u32,
+                "gamepad-symbolic",
+                title,
+                body,
+                Vec::<String>::new(),
+                hints,
+                -1i32,
+            );
+            connection
+                .call_method(
+                    Some("org.freedesktop.Notifications"),
+                    "/org/freedesktop/Notifications",
+                    Some("org.freedesktop.Notifications"),
+                    "Notify",
+                    &notification,
+                )
+                .await?;
+            Ok::<(), zbus::Error>(())
+        });
     });
 }

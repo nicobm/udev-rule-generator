@@ -156,11 +156,9 @@ Install Rust 1.93 or newer separately with `rustup` if the distribution package 
 | `libxkbcommon.so.0` | Shared library linked by the GUI binary for keyboard handling | `libxkbcommon` | `libxkbcommon0` |
 | `udevadm` | Detects controllers, monitors udev events, and reloads rules | `systemd-udev` | `udev` |
 | `pkexec` + polkit agent | Shows the administrator authentication dialog for privileged operations | `polkit` | `polkitd` / `policykit-1` |
-| `notify-send` | Sends desktop notifications when controllers connect or disconnect | `libnotify` | `libnotify-bin` |
-| `curl` | Downloads the three optional preset ZIPs on demand; the application uses it only for those pinned URLs | `curl` | `curl` |
 | D-Bus session bus + XDG desktop portal with a file-chooser backend | Provides the native open/save file dialogs through `xdg-portal` | `dbus-broker`/`dbus-daemon` and `xdg-desktop-portal` + a backend such as `xdg-desktop-portal-cosmic` | `dbus` and `xdg-desktop-portal` + a backend such as `xdg-desktop-portal-cosmic` |
 
-The CLI does not use Wayland, `libxkbcommon`, or `notify-send`, but it still uses `udevadm` and `pkexec` for device detection and rule installation.
+The CLI does not use Wayland, `libxkbcommon`, or desktop notifications, but it still uses `udevadm` and `pkexec` for device detection and rule installation. Desktop notifications are sent by the GUI directly over D-Bus.
 
 ### Cargo dependencies (direct)
 
@@ -168,9 +166,9 @@ The compiled binaries embed their Rust dependencies, so **Cargo is not required 
 
 | Workspace crate | Direct Cargo dependencies |
 | --- | --- |
-| `udev-rule-generator-core` | `serde_json`, `regex`, `unicode-normalization`, `sha2`, `sha1`, `tar`, `flate2`, `zip`, `indexmap`, `textwrap`; dev-dependency: `tempfile` |
+| `udev-rule-generator-core` | `serde_json`, `regex`, `unicode-normalization`, `sha2`, `sha1`, `tar`, `flate2`, `zip`, `indexmap`, `textwrap`, `ureq`, `rustls`, `rustls-pure`; dev-dependency: `tempfile` |
 | `udev-rule-generator` (CLI) | `udev-rule-generator-core` |
-| `udev-rule-generator-gui` (GUI) | `udev-rule-generator-core`, `indexmap`, `libcosmic` (git, features `wgpu`, `tokio`, `wayland`, `xdg-portal`); dev-dependency: `tempfile` |
+| `udev-rule-generator-gui` (GUI) | `udev-rule-generator-core`, `indexmap`, `zbus`, `libcosmic` (git, features `wgpu`, `tokio`, `wayland`, `xdg-portal`); dev-dependency: `tempfile` |
 | `udev-rule-generator-tools` | `serde_json` |
 
 Workspace-level dependency versions are declared in [`Cargo.toml`](Cargo.toml) and resolved in [`Cargo.lock`](Cargo.lock).
@@ -240,17 +238,7 @@ Three optional rule packages are downloaded on demand from their pinned upstream
 - **[game-devices-udev](https://codeberg.org/fabiscafe/game-devices-udev)** (`71-*-gdu.rules`, `71-uinput-dev-early-creation.rules`) — Fabian Bornschein's community controller rules.
 - **[udev-joystick-blacklist](https://github.com/denilsonsa/udev-joystick-blacklist)** (`65-these-are-not-joysticks.rules`) — blocks keyboards, mice, tablets, and LED controllers exposed as `/dev/input/js*`.
 
-The application validates the downloaded archive before using it. These three downloads are the **only** network access the application performs. If you prefer to pre-download them manually:
-
-```bash
-install -d ~/.local/share/udev-rule-generator/presets
-curl -fL -o ~/.local/share/udev-rule-generator/presets/steam-devices.zip \
-  https://github.com/ValveSoftware/steam-devices/archive/refs/tags/v1.0.0.61.zip
-curl -fL -o ~/.local/share/udev-rule-generator/presets/game-devices-udev.zip \
-  https://codeberg.org/fabiscafe/game-devices-udev/archive/1.1.zip
-curl -fL -o ~/.local/share/udev-rule-generator/presets/udev-joystick-blacklist.zip \
-  https://github.com/denilsonsa/udev-joystick-blacklist/archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip
-```
+The application downloads missing archives with a Rust HTTP client and pure-Rust TLS (`ureq`, `rustls`, `rustls-pure`) and validates each archive before using it. These three downloads are the **only** network access the application performs. Set `UDEV_RULE_GENERATOR_NO_DOWNLOAD=1` to disable on-demand downloads and use only previously installed preset ZIPs.
 
 Rules containing executable `RUN`, `PROGRAM`, or `IMPORT` directives (other than the reviewed Valve `udevadm` command) are skipped.
 
@@ -298,7 +286,7 @@ cargo run -p udev-rule-generator-tools --bin gen-i18n
   ls -l /dev/input/js* /dev/input/event*
   ```
   Reconnect the controller.
-- **The password dialog does not appear:** Check `pkexec true`. If `pkexec` is missing, install polkit.
+- **The password dialog does not appear:** Launch the application from the desktop menu or a normal terminal, not from a sandbox, container, or toolbox. Check `pkexec true` and verify `ls -l /usr/bin/pkexec` shows the setuid bit (`-rwsr-xr-x`). Also make sure a polkit agent is running (for LXQt, `lxqt-policykit-agent`). An error containing `Only trusted callers can use CheckAuthorization()` means `pkexec` is running untrusted, usually because of `no_new_privs` or a sandboxed launch environment.
 - **The rule does not apply:**
   ```bash
   sudo udevadm control --reload-rules

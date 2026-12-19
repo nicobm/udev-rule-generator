@@ -684,6 +684,23 @@ fn run_privileged_helper(
             "No se encontró pkexec. Instalá polkit (en Fedora: sudo dnf install polkit) o ejecutá la aplicación como root."
         ));
     };
+    if no_new_privs() {
+        return Err(tr!(
+            "La aplicación se está ejecutando en un entorno restringido (no_new_privs); pkexec no puede pedir autenticación. Iniciá la aplicación desde el menú de aplicaciones o una terminal normal."
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let setuid = std::fs::metadata(&pkexec)
+            .map(|metadata| metadata.permissions().mode() & 0o4000 != 0)
+            .unwrap_or(false);
+        if !setuid {
+            return Err(tr!(
+                "pkexec no tiene el bit setuid; no puede elevar privilegios. Revisá la instalación de polkit."
+            ));
+        }
+    }
 
     let helper = helper_binary()?;
     let stage = host
@@ -730,6 +747,13 @@ fn run_privileged_helper(
                 return Err(crate::i18n::tr(messages.cancelled, &[]));
             }
             if result.returncode == POLKIT_NOT_AUTHORIZED {
+                if detail.contains("Only trusted callers")
+                    || detail.contains("pkexec must be setuid root")
+                {
+                    return Err(tr!(
+                        "polkit no pudo autorizar la operación: pkexec no está siendo ejecutado como setuid root o la aplicación está dentro de un entorno restringido (sandbox/contenedor). Iniciá la aplicación desde el menú o una terminal normal."
+                    ));
+                }
                 return Err(format!(
                     "{}{suffix}",
                     crate::i18n::tr(messages.unauthorized, &[])
@@ -766,6 +790,17 @@ fn run_privileged_helper(
     })();
     host.cleanup_stage(&stage);
     result
+}
+
+fn no_new_privs() -> bool {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .is_some_and(|status| {
+            status.lines().any(|line| {
+                line.strip_prefix("NoNewPrivs:")
+                    .is_some_and(|value| value.trim() == "1")
+            })
+        })
 }
 
 /// Instala uno o más archivos en `/etc/udev/rules.d`.

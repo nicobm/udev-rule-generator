@@ -43,6 +43,9 @@ pub fn run() -> Result<i32, String> {
     let mut settings = Settings::default()
         .size(Size::new(780.0, 760.0))
         .size_limits(cosmic::iced::Limits::NONE.min_width(360.0).min_height(320.0));
+    if let Some(icon_theme) = system_theme::icon_theme() {
+        settings = settings.default_icon_theme(icon_theme);
+    }
     if initial_theme.watch {
         settings = settings.theme(if initial_theme.dark {
             cosmic::Theme::dark()

@@ -24,6 +24,10 @@ flate2 = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 indexmap = { version = "2", features = ["serde"] }
 udev-rule-generator-core = { path = "src/core" }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+rustls-pure = "0.15"
+zbus = { version = "6", default-features = false, features = ["tokio"] }
 
 [profile.release]
 lto = true

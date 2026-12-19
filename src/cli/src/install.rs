@@ -36,6 +36,8 @@ const ACTION_ICONS: &[(&str, &[u8])] = &[
     action_icon!("device-power-symbolic"),
     action_icon!("dice-5-symbolic"),
     action_icon!("dpad-symbolic"),
+    action_icon!("face-cool-symbolic"),
+    action_icon!("gamepad-symbolic"),
     action_icon!("gpu-card-symbolic"),
     action_icon!("headset-symbolic"),
     action_icon!("joystick-symbolic"),

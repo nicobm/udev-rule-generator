@@ -44,6 +44,34 @@ pub fn local_preference() -> Option<bool> {
     gtk_preference().or_else(kde_preference)
 }
 
+/// Chooses an installed icon theme so standard symbolic icons are available
+/// on desktops that do not ship the COSMIC icon theme.
+pub fn icon_theme() -> Option<String> {
+    if let Some(value) = env::var("UDEV_RULE_GENERATOR_ICON_THEME")
+        .ok()
+        .filter(|value| !value.is_empty())
+    {
+        if theme_installed(&value) {
+            return Some(value);
+        }
+    }
+    if is_cosmic_session() && theme_installed("Cosmic") {
+        return Some("Cosmic".to_string());
+    }
+    if let Some(theme) = lxqt_icon_theme().filter(|theme| theme_installed(theme)) {
+        return Some(theme);
+    }
+    if let Some(theme) = gtk_icon_theme().filter(|theme| theme_installed(theme)) {
+        return Some(theme);
+    }
+    for candidate in ["Adwaita", "breeze", "breeze-dark", "hicolor"] {
+        if theme_installed(candidate) {
+            return Some(candidate.to_string());
+        }
+    }
+    None
+}
+
 /// Queries the XDG desktop portal for `org.freedesktop.appearance`
 /// `color-scheme`.
 pub async fn portal_preference() -> Option<bool> {
@@ -168,6 +196,12 @@ fn lxqt_preference_from_ini(ini: &IniMap) -> Option<bool> {
     Some(color_is_dark(color))
 }
 
+fn lxqt_icon_theme() -> Option<String> {
+    get(&lxqt_config(), "General", "icon_theme")
+        .filter(|theme| !theme.is_empty())
+        .map(str::to_string)
+}
+
 fn gtk_preference() -> Option<bool> {
     let home = config_home()?;
     for directory in ["gtk-4.0", "gtk-3.0"] {
@@ -194,6 +228,41 @@ fn gtk_preference() -> Option<bool> {
         }
     }
     None
+}
+
+fn gtk_icon_theme() -> Option<String> {
+    let home = config_home()?;
+    for directory in ["gtk-4.0", "gtk-3.0"] {
+        let Ok(text) = fs::read_to_string(home.join(directory).join("settings.ini")) else {
+            continue;
+        };
+        let ini = parse_ini(&text);
+        if let Some(theme) = get(&ini, "Settings", "gtk-icon-theme-name")
+            .or_else(|| get(&ini, "General", "gtk-icon-theme-name"))
+            .filter(|theme| !theme.is_empty())
+        {
+            return Some(theme.to_string());
+        }
+    }
+    None
+}
+
+fn theme_installed(name: &str) -> bool {
+    let mut icon_dirs = Vec::new();
+    if let Some(data_home) = env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+        icon_dirs.push(PathBuf::from(data_home).join("icons"));
+    } else if let Some(home) = env::var_os("HOME").filter(|value| !value.is_empty()) {
+        icon_dirs.push(PathBuf::from(home).join(".local/share/icons"));
+    }
+    if let Some(data_dirs) = env::var_os("XDG_DATA_DIRS").filter(|value| !value.is_empty()) {
+        icon_dirs.extend(env::split_paths(&data_dirs).map(|dir| dir.join("icons")));
+    } else {
+        icon_dirs.push(PathBuf::from("/usr/local/share/icons"));
+        icon_dirs.push(PathBuf::from("/usr/share/icons"));
+    }
+    icon_dirs
+        .into_iter()
+        .any(|directory| directory.join(name).join("index.theme").is_file())
 }
 
 fn kde_preference() -> Option<bool> {

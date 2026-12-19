@@ -21,11 +21,11 @@ sandbox, y no reenvía comandos a otro entorno.
 ## Ejecución de comandos
 
 Todos los comandos externos se lanzan con una lista de argumentos, sin
-`shell=True` y sin `os.system`. `udevadm`, `restorecon`, `chmod`, `pkexec` y
-`curl` reciben argumentos fijos o valores que antes se validan con expresiones
+`shell=True` y sin `os.system`. `udevadm`, `restorecon`, `chmod` y `pkexec`
+reciben argumentos fijos o valores que antes se validan con expresiones
 regulares y listas blancas (`VID`/`PID` hexadecimales, nombres de driver,
-interfaces USB y nombres de archivo de regla). `curl` solo se usa con las tres
-URLs fijadas de los presets.
+interfaces USB y nombres de archivo de regla). Las notificaciones de escritorio
+se envían mediante D-Bus con `zbus`, sin `notify-send`.
 
 La operación privilegiada que requiere varios pasos se concentra en el propio
 binario `udev-rule-generator`, que con `--helper` aplica acciones ya validadas

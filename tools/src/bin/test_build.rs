@@ -97,7 +97,6 @@ const FAKE_SCRIPTS: &[(&str, &str)] = &[
     ("pkexec", "#!/bin/sh\nexit 0\n"),
     ("lsusb", "#!/bin/sh\necho \"Per-port power switching\"\n"),
     ("pgrep", "#!/bin/sh\nexit 1\n"),
-    ("curl", "#!/bin/sh\nexit 1\n"),
     ("restorecon", "#!/bin/sh\nexit 0\n"),
 ];
 
@@ -121,6 +120,7 @@ fn make_test_env(tmp: &Path, fixture: &Path) -> BTreeMap<String, String> {
     env_map.insert("LC_ALL".into(), "es_ES.UTF-8".into());
     env_map.insert("COLUMNS".into(), "80".into());
     env_map.insert("NO_COLOR".into(), "1".into());
+    env_map.insert("UDEV_RULE_GENERATOR_NO_DOWNLOAD".into(), "1".into());
     env_map
 }
 

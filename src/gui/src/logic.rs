@@ -26,7 +26,7 @@ use udev_rule_generator_core::FileMap;
 pub const ICONS: &[(&str, &str)] = &[
     ("controller", "controller-symbolic"),
     ("joystick", "joystick-symbolic"),
-    ("gamepad", "input-gaming-symbolic"),
+    ("gamepad", "gamepad-symbolic"),
     ("nintendo-switch", "nintendo-switch-symbolic"),
     ("playstation", "playstation-symbolic"),
     ("xbox", "xbox-symbolic"),
@@ -49,7 +49,7 @@ pub fn icon_name(icon_id: &str) -> String {
         .iter()
         .find(|(id, _)| *id == icon_id)
         .map(|(_, name)| (*name).to_string())
-        .unwrap_or_else(|| "input-gaming-symbolic".to_string())
+        .unwrap_or_else(|| "gamepad-symbolic".to_string())
 }
 
 pub fn normalize_color(color_id: &str) -> String {

@@ -78,8 +78,8 @@ SOFTWARE.
 
 ## Bootstrap Icons
 
-The TEST-only emoji catalog includes gamepad, joystick, headset, VR,
-controller-brand, and device icons from **Bootstrap Icons**:
+The icon catalog includes gamepad, joystick, headset, VR, controller-brand,
+cool-face, and device icons from **Bootstrap Icons**:
 
 - GitHub: https://github.com/twbs/icons
 - Website: https://icons.getbootstrap.com/

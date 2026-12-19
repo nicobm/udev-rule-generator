@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 udev-rule-generator-core.workspace = true
 indexmap.workspace = true
+zbus.workspace = true
 
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic"

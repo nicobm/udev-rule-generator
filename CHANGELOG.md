@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Detects `no_new_privs` and non-setuid `pkexec` before invoking polkit, and
+  explains how to launch the application from a normal desktop session when
+  pkexec cannot be trusted.
+- Restores the embedded gamepad and cool-face icons instead of relying on
+  icon-theme names that may be missing on non-GNOME desktops.
+- Falls back to the installed desktop icon theme (for example Adwaita or
+  Breeze) when the COSMIC icon theme is unavailable, restoring the header,
+  window-control, and action icons on LXQt and other desktops.
+- Replaces the external `curl` downloader with a Rust HTTP client
+  (`ureq` + `rustls-pure`) and replaces `notify-send` with D-Bus notifications
+  using `zbus`.
 - Adds the missing edit-alias and hide-device actions to connected and ignored
   device rows, persisting hidden records for devices without a saved rule.
 - Removes the fixed 720px content width so the device list and panels expand

@@ -5,7 +5,7 @@
 
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::time::Duration;
 
 use regex::Regex;
 
@@ -307,58 +307,36 @@ pub fn read_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
     read_preset_file(&path, preset)
 }
 
-fn download_bundled_zip(preset: &Preset, destination: &Path) -> Result<(), String> {
-    let output = Command::new("curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--max-redirs",
-            "5",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "120",
-            "--max-filesize",
-            &MAX_ARCHIVE_BYTES.to_string(),
-            "--user-agent",
-            &format!("udev-rule-generator/{}", crate::__VERSION),
-            "--output",
-            destination
-                .to_str()
-                .ok_or_else(|| tr!("Ruta de descarga no válida."))?,
-            &preset.url,
-        ])
-        .output()
-        .map_err(|error| {
-            tr!(
-                "No se pudo descargar {name}: {error}",
-                "name" => preset.zip_name.clone(),
-                "error" => error.to_string()
-            )
-        })?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let detail = if stderr.is_empty() {
-            tr!(
-                "curl terminó con código {code}",
-                "code" => output.status.code().unwrap_or(-1)
-            )
-        } else {
-            stderr
-        };
-        return Err(tr!(
-            "No se pudo descargar {name}: {error}",
-            "name" => preset.zip_name.clone(),
-            "error" => detail
-        ));
-    }
-    Ok(())
+fn download_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
+    let tls = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::Rustls)
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(rustls_pure::provider()))
+        .build();
+    let config = ureq::Agent::config_builder()
+        .tls_config(tls)
+        .timeout_global(Some(Duration::from_secs(120)))
+        .max_redirects(5)
+        .user_agent(format!("udev-rule-generator/{}", crate::__VERSION))
+        .build();
+    let agent = config.new_agent();
+    let mut response = agent
+        .get(&preset.url)
+        .call()
+        .map_err(|error| download_error(preset, error))?;
+    response
+        .body_mut()
+        .with_config()
+        .limit(MAX_ARCHIVE_BYTES as u64)
+        .read_to_vec()
+        .map_err(|error| download_error(preset, error))
+}
+
+fn download_error(preset: &Preset, error: impl std::fmt::Display) -> String {
+    tr!(
+        "No se pudo descargar {name}: {error}",
+        "name" => preset.zip_name.clone(),
+        "error" => error.to_string()
+    )
 }
 
 /// Devuelve el ZIP del paquete, descargándolo solo si falta en disco.
@@ -368,6 +346,12 @@ pub fn ensure_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
     let local_path = preset_dir().join(&preset.zip_name);
     if local_path.is_file() {
         return read_preset_file(&local_path, preset);
+    }
+    if std::env::var_os("UDEV_RULE_GENERATOR_NO_DOWNLOAD")
+        .filter(|value| !value.is_empty())
+        .is_some()
+    {
+        return read_bundled_zip(preset);
     }
     if !preset_url_allowed(preset) {
         return Err(tr!(
@@ -391,8 +375,7 @@ pub fn ensure_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
     let destination = directory.join(safe_name);
     let partial = directory.join(format!(".{safe_name}.{}.part", std::process::id()));
     let result = (|| -> Result<Vec<u8>, String> {
-        download_bundled_zip(preset, &partial)?;
-        let data = read_preset_file(&partial, preset)?;
+        let data = download_bundled_zip(preset)?;
         if data.len() > MAX_ARCHIVE_BYTES {
             return Err(tr!(
                 "El archivo de {name} es demasiado grande.",
@@ -406,13 +389,9 @@ pub fn ensure_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
             ));
         }
         discover_archive(&data, preset)?;
-        std::fs::rename(&partial, &destination).map_err(|error| {
-            tr!(
-                "No se pudo descargar {name}: {error}",
-                "name" => preset.zip_name.clone(),
-                "error" => error.to_string()
-            )
-        })?;
+        std::fs::write(&partial, &data).map_err(|error| download_error(preset, error))?;
+        std::fs::rename(&partial, &destination)
+            .map_err(|error| download_error(preset, error))?;
         Ok(data)
     })();
     if result.is_err() {
