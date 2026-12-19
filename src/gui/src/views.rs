@@ -223,6 +223,7 @@ impl App {
         let mut content = widget::column::with_capacity(4)
             .spacing(space.space_l)
             .padding(space.space_s)
+            .width(Length::Fill)
             .push(
                 widget::column::with_capacity(2)
                     .spacing(space.space_xs)
@@ -242,7 +243,6 @@ impl App {
 
         let scroll = widget::scrollable(
             widget::container(content)
-                .max_width(720)
                 .width(Length::Fill)
                 .center_x(Length::Fill),
         )

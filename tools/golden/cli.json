@@ -414,7 +414,7 @@
       "--dry-run"
     ],
     "rc": 1,
-    "stderr": "error: No se pudo leer el archivo incluido steam-devices.zip: No such file or directory",
+    "stderr": "error: No se pudo descargar steam-devices.zip: curl terminó con código 1",
     "stdout": "\nSe instalarán:\n  · steam-devices  (steam-devices.zip)\nPreparando las reglas incluidas en la aplicación…\n"
   },
   "test_remove_missing_rule::0": {

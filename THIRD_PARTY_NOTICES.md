@@ -9,11 +9,11 @@ The `60-steam-input.rules` and `60-steam-vr.rules` files come from
 - License: MIT
 - Copyright: 2018 Valve Software
 
-The optional steam-devices ZIP is downloaded from the pinned upstream URL
-during installation and placed in the application's presets directory. The
-application itself has no network access: it only discovers the `.rules` files
-inside the retained ZIP and copies or deletes them when the user enables or
-disables that optional source.
+The optional steam-devices ZIP is downloaded by the application from the
+pinned upstream URL when the user enables that optional source, and placed in
+the user's presets directory. The application has no other network access: it
+only discovers the `.rules` files inside the retained ZIP and copies or
+deletes them when the user enables or disables that source.
 
 ## game-devices-udev
 
@@ -24,10 +24,10 @@ The `*-gdu.rules` files come from **game-devices-udev** by Fabian Bornschein
 - License: MIT
 - Copyright: 2017-2026 Fabian Bornschein
 
-The optional game-devices-udev ZIP is downloaded from the pinned upstream URL
-during installation and placed in the application's presets directory. The
-application discovers its `.rules` files at runtime; they are not installed by
-default.
+The optional game-devices-udev ZIP is downloaded by the application from the
+pinned upstream URL when the user enables that optional source, and placed in
+the user's presets directory. The application discovers its `.rules` files at
+runtime; they are not installed by default.
 
 ## udev-joystick-blacklist
 
@@ -37,12 +37,13 @@ The `after_kernel_4_9/51-these-are-not-joysticks.rules` file comes from
 - GitHub: https://github.com/denilsonsa/udev-joystick-blacklist
 - License: Public domain
 
-The optional udev-joystick-blacklist ZIP is downloaded at a fixed commit during
-installation and placed in the application's presets directory. At runtime the
-application selects the recommended `after_kernel_4_9` variant from that ZIP
-(with only the installation filename changed) and skips the `-rm` variants. It
-is not installed by default. The upstream project states that it is released
-into the public domain, without warranty.
+The optional udev-joystick-blacklist ZIP is downloaded by the application at a
+fixed commit when the user enables that optional source, and placed in the
+user's presets directory. At runtime the application selects the recommended
+`after_kernel_4_9` variant from that ZIP (with only the installation filename
+changed) and skips the `-rm` variants. It is not installed by default. The
+upstream project states that it is released into the public domain, without
+warranty.
 
 ## MIT license
 

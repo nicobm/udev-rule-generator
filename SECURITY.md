@@ -12,16 +12,20 @@ qué se ejecuta y con qué garantías.
   directamente cuando la aplicación ya corre como root.
 - Recarga udev con `udevadm control --reload-rules` y sus `trigger`.
 
-No descarga ni ejecuta código remoto. La aplicación se ejecuta de forma nativa,
-sin sandbox, y no reenvía comandos a otro entorno.
+El único acceso a red es la descarga bajo demanda de los tres ZIP opcionales de
+presets desde URLs HTTPS fijadas (`steam-devices`, `game-devices-udev` y
+`udev-joystick-blacklist`); la descarga se valida antes de usarse. No descarga
+ni ejecuta otro código remoto. La aplicación se ejecuta de forma nativa, sin
+sandbox, y no reenvía comandos a otro entorno.
 
 ## Ejecución de comandos
 
 Todos los comandos externos se lanzan con una lista de argumentos, sin
-`shell=True` y sin `os.system`. `udevadm`, `restorecon`, `chmod` y `pkexec`
-reciben argumentos fijos o valores que antes se validan con expresiones
+`shell=True` y sin `os.system`. `udevadm`, `restorecon`, `chmod`, `pkexec` y
+`curl` reciben argumentos fijos o valores que antes se validan con expresiones
 regulares y listas blancas (`VID`/`PID` hexadecimales, nombres de driver,
-interfaces USB y nombres de archivo de regla).
+interfaces USB y nombres de archivo de regla). `curl` solo se usa con las tres
+URLs fijadas de los presets.
 
 La operación privilegiada que requiere varios pasos se concentra en el propio
 binario `udev-rule-generator`, que con `--helper` aplica acciones ya validadas

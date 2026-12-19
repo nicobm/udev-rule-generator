@@ -991,7 +991,6 @@ impl App {
                 ])
             }
             Err(error) => {
-                self.state.pending.presets.clear();
                 self.alert(&tr!("No se pudieron aplicar los cambios"), error);
                 self.refresh_metadata()
             }

@@ -97,6 +97,7 @@ const FAKE_SCRIPTS: &[(&str, &str)] = &[
     ("pkexec", "#!/bin/sh\nexit 0\n"),
     ("lsusb", "#!/bin/sh\necho \"Per-port power switching\"\n"),
     ("pgrep", "#!/bin/sh\nexit 1\n"),
+    ("curl", "#!/bin/sh\nexit 1\n"),
     ("restorecon", "#!/bin/sh\nexit 0\n"),
 ];
 

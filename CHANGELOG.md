@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Removes the fixed 720px content width so the device list and panels expand
+  with the application window when it is resized.
+- Downloads missing optional preset ZIPs on demand from the three pinned
+  upstream URLs when they are enabled from the GUI or CLI, validates them, and
+  keeps pending switches unchanged if applying fails.
 - Enforces a Wayland-only GUI and enables the `libcosmic` `wgpu` renderer:
   Vulkan is preferred and falls back to OpenGL/GLES. The GUI refuses to start
   without `WAYLAND_DISPLAY` or `WAYLAND_SOCKET`, and GUI startup errors are

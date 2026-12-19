@@ -1,10 +1,11 @@
 //! Paquetes opcionales de reglas udev incluidas como archivos ZIP.
 //!
-//! Port de `core/presets.py`.  La aplicación no usa la red: la instalación
-//! nativa deja el ZIP de cada proyecto en el directorio de datos.
+//! Port de `core/presets.py`.  El único acceso a red de la aplicación es la
+//! descarga bajo demanda de estos tres ZIP desde sus URLs fijadas.
 
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use regex::Regex;
 
@@ -218,19 +219,27 @@ pub fn select_presets(selection: &str) -> Result<Vec<Preset>, String> {
     Ok(result)
 }
 
+fn user_data_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_DATA_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(|home| PathBuf::from(home).join(".local/share"))
+        })
+}
+
+fn user_preset_dir() -> Option<PathBuf> {
+    user_data_home().map(|directory| directory.join("udev-rule-generator/presets"))
+}
+
 /// Directorio donde la instalación nativa deja los ZIP incluidos.
 pub fn preset_dir() -> PathBuf {
     if let Some(value) = std::env::var_os("UDEV_RULE_GENERATOR_PRESETS") {
         return PathBuf::from(value);
     }
-    if let Some(value) = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
-        let directory = PathBuf::from(value).join("udev-rule-generator/presets");
-        if directory.is_dir() {
-            return directory;
-        }
-    }
-    if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
-        let directory = PathBuf::from(home).join(".local/share/udev-rule-generator/presets");
+    if let Some(directory) = user_preset_dir() {
         if directory.is_dir() {
             return directory;
         }
@@ -256,13 +265,24 @@ pub fn preset_dir() -> PathBuf {
             }
         }
     }
+    if let Some(directory) = user_preset_dir() {
+        return directory;
+    }
     PathBuf::from("data/presets")
 }
 
-/// Devuelve el ZIP incluido en la aplicación.
-pub fn read_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
-    let path = preset_dir().join(&preset.zip_name);
-    std::fs::read(&path).map_err(|error| {
+fn preset_url_allowed(preset: &Preset) -> bool {
+    let url = preset.url.as_str();
+    let known_url = [STEAM_ZIP, GAME_DEVICES_ZIP, JOYSTICK_BLACKLIST_ZIP].contains(&url);
+    let host_allowed = url
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next())
+        .is_some_and(|host| ALLOWED_HOSTS.contains(&host));
+    known_url && host_allowed
+}
+
+fn read_preset_file(path: &Path, preset: &Preset) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|error| {
         let detail = error
             .raw_os_error()
             .map(|code| {
@@ -279,6 +299,126 @@ pub fn read_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
             "error" => detail
         )
     })
+}
+
+/// Devuelve el ZIP incluido en la aplicación.
+pub fn read_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
+    let path = preset_dir().join(&preset.zip_name);
+    read_preset_file(&path, preset)
+}
+
+fn download_bundled_zip(preset: &Preset, destination: &Path) -> Result<(), String> {
+    let output = Command::new("curl")
+        .args([
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-redirs",
+            "5",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "120",
+            "--max-filesize",
+            &MAX_ARCHIVE_BYTES.to_string(),
+            "--user-agent",
+            &format!("udev-rule-generator/{}", crate::__VERSION),
+            "--output",
+            destination
+                .to_str()
+                .ok_or_else(|| tr!("Ruta de descarga no válida."))?,
+            &preset.url,
+        ])
+        .output()
+        .map_err(|error| {
+            tr!(
+                "No se pudo descargar {name}: {error}",
+                "name" => preset.zip_name.clone(),
+                "error" => error.to_string()
+            )
+        })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let detail = if stderr.is_empty() {
+            tr!(
+                "curl terminó con código {code}",
+                "code" => output.status.code().unwrap_or(-1)
+            )
+        } else {
+            stderr
+        };
+        return Err(tr!(
+            "No se pudo descargar {name}: {error}",
+            "name" => preset.zip_name.clone(),
+            "error" => detail
+        ));
+    }
+    Ok(())
+}
+
+/// Devuelve el ZIP del paquete, descargándolo solo si falta en disco.
+///
+/// La descarga se limita a las tres URLs fijadas de los presets oficiales.
+pub fn ensure_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
+    let local_path = preset_dir().join(&preset.zip_name);
+    if local_path.is_file() {
+        return read_preset_file(&local_path, preset);
+    }
+    if !preset_url_allowed(preset) {
+        return Err(tr!(
+            "La URL del paquete {name} no está permitida.",
+            "name" => preset.title.clone()
+        ));
+    }
+    let safe_name = crate::host::safe_filename(&preset.zip_name)?;
+    let directory = std::env::var_os("UDEV_RULE_GENERATOR_PRESETS")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(user_preset_dir)
+        .unwrap_or_else(preset_dir);
+    std::fs::create_dir_all(&directory).map_err(|error| {
+        tr!(
+            "No se pudo descargar {name}: {error}",
+            "name" => preset.zip_name.clone(),
+            "error" => error.to_string()
+        )
+    })?;
+    let destination = directory.join(safe_name);
+    let partial = directory.join(format!(".{safe_name}.{}.part", std::process::id()));
+    let result = (|| -> Result<Vec<u8>, String> {
+        download_bundled_zip(preset, &partial)?;
+        let data = read_preset_file(&partial, preset)?;
+        if data.len() > MAX_ARCHIVE_BYTES {
+            return Err(tr!(
+                "El archivo de {name} es demasiado grande.",
+                "name" => preset.title.clone()
+            ));
+        }
+        if !archive_matches_preset(&data, preset) {
+            return Err(tr!(
+                "El contenido del archivo no corresponde a {name}.",
+                "name" => preset.title.clone()
+            ));
+        }
+        discover_archive(&data, preset)?;
+        std::fs::rename(&partial, &destination).map_err(|error| {
+            tr!(
+                "No se pudo descargar {name}: {error}",
+                "name" => preset.zip_name.clone(),
+                "error" => error.to_string()
+            )
+        })?;
+        Ok(data)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    result
 }
 
 const ARCHIVE_SUFFIXES: &[&str] = &[".zip", ".tar.gz", ".tgz"];
@@ -665,7 +805,7 @@ pub fn preset_files(
     for preset in presets {
         let data = match archives.and_then(|archives| archives.get(&preset.id)) {
             Some(data) => data.clone(),
-            None => read_bundled_zip(preset)?,
+            None => ensure_bundled_zip(preset)?,
         };
         files.extend(discover_archive(&data, preset)?.files);
     }
@@ -692,6 +832,16 @@ mod tests {
         assert_eq!(select_presets("all").unwrap().len(), 3);
         assert!(select_presets("nope").is_err());
         assert!(select_presets("").is_err());
+    }
+
+    #[test]
+    fn only_pinned_preset_urls_are_downloadable() {
+        for preset in presets() {
+            assert!(preset_url_allowed(&preset));
+        }
+        let mut custom = steam_preset().remove(0);
+        custom.url = "https://example.com/rules.zip".into();
+        assert!(!preset_url_allowed(&custom));
     }
 
     #[test]

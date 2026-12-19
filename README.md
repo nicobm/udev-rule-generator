@@ -43,7 +43,7 @@ cargo install --locked --path src/gui --root ~/.local
 installs the `.desktop` file, icons, and metainfo needed for the application
 menu entry.
 
-The optional upstream rule packages are installed separately; see [External Rule Packages](#6-external-rule-packages).
+The optional upstream rule packages are downloaded on demand when enabled; see [External Rule Packages](#6-external-rule-packages).
 
 ## Index
 
@@ -78,7 +78,7 @@ Copying broad rules from the internet is fragile. `udev-rule-generator` detects 
 - USB and Bluetooth controller detection with `udevadm` (filtering out auxiliary motion sensors, touchpads, accelerometers, gyroscopes, and magnetometers).
 - Device list with name, bus, VID:PID, serial, and `/dev/input/*` nodes.
 - Permission rules with `MODE="0660"` and `TAG+="uaccess"`, using the `10-` prefix and `--dry-run` preview.
-- Optional bundled rule packages: `steam-devices`, `game-devices-udev`, and `udev-joystick-blacklist` (all disabled by default).
+- Optional rule packages (`steam-devices`, `game-devices-udev`, and `udev-joystick-blacklist`) downloaded on demand from their pinned URLs when enabled (all disabled by default).
 - Saved devices registry (`devices.json`) with custom ordering, aliases, icons, and colors.
 - Per-device USB connect/disconnect button via the kernel `port/disable` interface (Linux 6.0+) or `authorized` attribute.
 - Automatic language detection for English (US/UK) and Spanish.
@@ -157,6 +157,7 @@ Install Rust 1.93 or newer separately with `rustup` if the distribution package 
 | `udevadm` | Detects controllers, monitors udev events, and reloads rules | `systemd-udev` | `udev` |
 | `pkexec` + polkit agent | Shows the administrator authentication dialog for privileged operations | `polkit` | `polkitd` / `policykit-1` |
 | `notify-send` | Sends desktop notifications when controllers connect or disconnect | `libnotify` | `libnotify-bin` |
+| `curl` | Downloads the three optional preset ZIPs on demand; the application uses it only for those pinned URLs | `curl` | `curl` |
 | D-Bus session bus + XDG desktop portal with a file-chooser backend | Provides the native open/save file dialogs through `xdg-portal` | `dbus-broker`/`dbus-daemon` and `xdg-desktop-portal` + a backend such as `xdg-desktop-portal-cosmic` | `dbus` and `xdg-desktop-portal` + a backend such as `xdg-desktop-portal-cosmic` |
 
 The CLI does not use Wayland, `libxkbcommon`, or `notify-send`, but it still uses `udevadm` and `pkexec` for device detection and rule installation.
@@ -233,13 +234,13 @@ udev-rule-generator --remove 10-udev-rule-generator-gamepad-045e-02fd-xbox-wirel
 
 ## 6. External Rule Packages
 
-Three optional rule packages can be downloaded from their pinned upstream URLs and stored inside `~/.local/share/udev-rule-generator/presets`:
+Three optional rule packages are downloaded on demand from their pinned upstream URLs when you enable them in the GUI or run `--presets`, and stored inside `~/.local/share/udev-rule-generator/presets`:
 
 - **[steam-devices](https://github.com/ValveSoftware/steam-devices/)** (`71-steam-input.rules`, `71-steam-vr.rules`) — Valve permissions for Steam Input and SteamVR (`uinput`).
 - **[game-devices-udev](https://codeberg.org/fabiscafe/game-devices-udev)** (`71-*-gdu.rules`, `71-uinput-dev-early-creation.rules`) — Fabian Bornschein's community controller rules.
 - **[udev-joystick-blacklist](https://github.com/denilsonsa/udev-joystick-blacklist)** (`65-these-are-not-joysticks.rules`) — blocks keyboards, mice, tablets, and LED controllers exposed as `/dev/input/js*`.
 
-Install the pinned archives for the current user with:
+The application validates the downloaded archive before using it. These three downloads are the **only** network access the application performs. If you prefer to pre-download them manually:
 
 ```bash
 install -d ~/.local/share/udev-rule-generator/presets
@@ -251,7 +252,7 @@ curl -fL -o ~/.local/share/udev-rule-generator/presets/udev-joystick-blacklist.z
   https://github.com/denilsonsa/udev-joystick-blacklist/archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip
 ```
 
-The application itself has **no network access**. Rules containing executable `RUN`, `PROGRAM`, or `IMPORT` directives (other than the reviewed Valve `udevadm` command) are skipped.
+Rules containing executable `RUN`, `PROGRAM`, or `IMPORT` directives (other than the reviewed Valve `udevadm` command) are skipped.
 
 ---
 
@@ -317,4 +318,4 @@ The project code is licensed under the **MIT License** ([`LICENSE`](LICENSE)). `
 ## 11. Credits and Acknowledgments
 
 - **ValveSoftware/steam-devices**, **fabiscafe/game-devices-udev**, and **denilsonsa/udev-joystick-blacklist** for the optional upstream udev rule packages.
-- Developed with AI assistance from **DeepSeek V4.1 Flash 1017** using **OpenCode**.
+- Developed with AI assistance from **DeepSeek**.
