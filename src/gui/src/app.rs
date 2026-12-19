@@ -263,7 +263,7 @@ impl cosmic::Application for App {
     }
 
     fn header_end(&self) -> Vec<Element<'_, Self::Message>> {
-        vec![widget::button::icon(widget::icon::from_name("open-menu-symbolic"))
+        vec![widget::button::icon(crate::views::icon_handle("open-menu-symbolic"))
             .on_press(Message::ShowPage(ContextPage::Menu))
             .into()]
     }

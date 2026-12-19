@@ -341,10 +341,10 @@ impl State {
         let devices = self.store.devices();
         let connected = self.connected.clone();
         let uinput = self.uinput;
-        let visible_presets = [
-            self.preset_active(PRESET_STEAM),
-            self.preset_active(PRESET_GDU),
-            self.preset_active(PRESET_BLACKLIST),
+        let installed_presets = [
+            self.steam_installed,
+            self.gdu_installed,
+            self.blacklist_installed,
         ];
         let ignorable: HashSet<String> = connected
             .iter()
@@ -404,19 +404,21 @@ impl State {
         .into_iter()
         .enumerate()
         {
-            let visible = visible_presets[index];
+            let installed = installed_presets[index];
             if active {
-                match preset_pending(visible, true, available) {
-                    Some(value) => {
-                        self.pending.presets.insert(id.to_string(), value);
-                    }
-                    None => {
+                if !available {
+                    if !installed {
                         self.pending.presets.shift_remove(id);
                     }
+                } else if installed {
+                    self.pending.presets.shift_remove(id);
+                } else {
+                    self.pending.presets.insert(id.to_string(), true);
                 }
-            } else {
-                // Apagar el maestro siempre es autoritativo.
+            } else if installed {
                 self.pending.presets.insert(id.to_string(), false);
+            } else {
+                self.pending.presets.shift_remove(id);
             }
         }
         // Interruptores de Ignorados: ON deshabilita y libera el nodo js.
@@ -467,7 +469,7 @@ impl State {
             &self.pending.unknown,
             &self.pending.ignored,
             [
-                self.preset_active(PRESET_STEAM),
+                !self.uinput || self.preset_active(PRESET_STEAM),
                 self.preset_active(PRESET_GDU),
                 self.preset_active(PRESET_BLACKLIST),
             ],
@@ -777,5 +779,45 @@ mod tests {
             [true, true, true],
         );
         assert!(switches.iter().all(|active| *active));
+    }
+
+    #[test]
+    fn master_toggle_on_keeps_uninstalled_pending_preset_on() {
+        let mut state = State::new();
+        state.pending.presets.insert(PRESET_GDU.to_string(), true);
+
+        state.set_all_pending(true);
+
+        assert!(state.preset_active(PRESET_STEAM));
+        assert!(state.preset_active(PRESET_GDU));
+        assert!(state.preset_active(PRESET_BLACKLIST));
+        assert!(state.all_on());
+    }
+
+    #[test]
+    fn master_toggle_off_clears_uninstalled_pending_preset() {
+        let mut state = State::new();
+        state.pending.presets.insert(PRESET_GDU.to_string(), true);
+
+        state.set_all_pending(false);
+
+        assert!(!state.preset_active(PRESET_STEAM));
+        assert!(!state.preset_active(PRESET_GDU));
+        assert!(!state.preset_active(PRESET_BLACKLIST));
+        assert!(!state.has_pending());
+        assert!(!state.all_on());
+    }
+
+    #[test]
+    fn master_all_on_ignores_unavailable_steam_preset() {
+        let mut state = State::new();
+        state.uinput = false;
+
+        state.set_all_pending(true);
+
+        assert!(!state.preset_active(PRESET_STEAM));
+        assert!(state.preset_active(PRESET_GDU));
+        assert!(state.preset_active(PRESET_BLACKLIST));
+        assert!(state.all_on());
     }
 }

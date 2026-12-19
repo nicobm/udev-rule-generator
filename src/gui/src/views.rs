@@ -47,15 +47,22 @@ fn embedded_icon(name: &str) -> Option<&'static [u8]> {
     })
 }
 
-fn themed_icon(name: &str, size: u16) -> widget::icon::Icon {
-    match embedded_icon(name) {
-        Some(bytes) => {
-            let mut handle = widget::icon::from_svg_bytes(bytes);
-            handle.symbolic = true;
-            widget::icon::icon(handle).size(size)
-        }
-        None => widget::icon::from_name(name.to_string()).size(size).icon(),
+pub(crate) fn icon_handle(name: &str) -> widget::icon::Handle {
+    if let Some(bytes) = embedded_icon(name) {
+        return widget::icon::from_svg_bytes(bytes).symbolic(true);
     }
+    let named = widget::icon::from_name(name.to_string());
+    if named.clone().path().is_some() {
+        return named.into();
+    }
+    if let Some(path) = crate::system_theme::find_icon_path(name) {
+        return widget::icon::from_path(path).symbolic(name.ends_with("-symbolic"));
+    }
+    named.into()
+}
+
+fn themed_icon(name: &str, size: u16) -> widget::icon::Icon {
+    widget::icon::icon(icon_handle(name)).size(size)
 }
 
 fn color_of(id: &str) -> Color {
@@ -106,7 +113,7 @@ fn icon_button<'a>(
     message: Option<Message>,
 ) -> Element<'a, Message> {
     tip(
-        widget::button::icon(widget::icon::from_name(name.to_string())).on_press_maybe(message),
+        widget::button::icon(icon_handle(name)).on_press_maybe(message),
         tooltip,
     )
 }

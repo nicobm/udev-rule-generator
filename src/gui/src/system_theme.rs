@@ -44,6 +44,15 @@ pub fn local_preference() -> Option<bool> {
     gtk_preference().or_else(kde_preference)
 }
 
+const REQUIRED_ICONS: &[&str] = &[
+    "open-menu-symbolic",
+    "window-close-symbolic",
+    "window-minimize-symbolic",
+    "window-maximize-symbolic",
+    "document-edit-symbolic",
+    "view-conceal-symbolic",
+];
+
 /// Chooses an installed icon theme so standard symbolic icons are available
 /// on desktops that do not ship the COSMIC icon theme.
 pub fn icon_theme() -> Option<String> {
@@ -55,8 +64,19 @@ pub fn icon_theme() -> Option<String> {
             return Some(value);
         }
     }
-    if is_cosmic_session() && theme_installed("Cosmic") {
+    if is_cosmic_session() && theme_has_required_icons("Cosmic") {
         return Some("Cosmic".to_string());
+    }
+    if let Some(theme) = lxqt_icon_theme().filter(|theme| theme_has_required_icons(theme)) {
+        return Some(theme);
+    }
+    if let Some(theme) = gtk_icon_theme().filter(|theme| theme_has_required_icons(theme)) {
+        return Some(theme);
+    }
+    for candidate in ["Adwaita", "Cosmic", "breeze", "breeze-dark"] {
+        if theme_has_required_icons(candidate) {
+            return Some(candidate.to_string());
+        }
     }
     if let Some(theme) = lxqt_icon_theme().filter(|theme| theme_installed(theme)) {
         return Some(theme);
@@ -67,6 +87,16 @@ pub fn icon_theme() -> Option<String> {
     for candidate in ["Adwaita", "breeze", "breeze-dark", "hicolor"] {
         if theme_installed(candidate) {
             return Some(candidate.to_string());
+        }
+    }
+    None
+}
+
+/// Finds an SVG icon file in fallback icon themes when the active theme lacks it.
+pub fn find_icon_path(name: &str) -> Option<PathBuf> {
+    for theme in ["Cosmic", "Adwaita", "breeze", "breeze-dark"] {
+        if let Some(path) = find_icon_in_theme(theme, name) {
+            return Some(path);
         }
     }
     None
@@ -247,7 +277,7 @@ fn gtk_icon_theme() -> Option<String> {
     None
 }
 
-fn theme_installed(name: &str) -> bool {
+fn icon_dirs() -> Vec<PathBuf> {
     let mut icon_dirs = Vec::new();
     if let Some(data_home) = env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
         icon_dirs.push(PathBuf::from(data_home).join("icons"));
@@ -261,8 +291,40 @@ fn theme_installed(name: &str) -> bool {
         icon_dirs.push(PathBuf::from("/usr/share/icons"));
     }
     icon_dirs
+}
+
+fn theme_installed(name: &str) -> bool {
+    icon_dirs()
         .into_iter()
         .any(|directory| directory.join(name).join("index.theme").is_file())
+}
+
+fn theme_has_required_icons(theme: &str) -> bool {
+    theme_installed(theme)
+        && REQUIRED_ICONS
+            .iter()
+            .all(|name| find_icon_in_theme(theme, name).is_some())
+}
+
+fn find_icon_in_theme(theme: &str, name: &str) -> Option<PathBuf> {
+    let file_name = format!("{name}.svg");
+    for base in icon_dirs() {
+        let theme_dir = base.join(theme);
+        let Ok(index) = fs::read_to_string(theme_dir.join("index.theme")) else {
+            continue;
+        };
+        let ini = parse_ini(&index);
+        let Some(directories) = get(&ini, "Icon Theme", "Directories") else {
+            continue;
+        };
+        for subdir in directories.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let candidate = theme_dir.join(subdir).join(&file_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
 fn kde_preference() -> Option<bool> {
@@ -364,5 +426,18 @@ mod tests {
         assert_eq!(parse_decimal_rgb("239,239,239"), Some((239, 239, 239)));
         assert!(is_dark_rgb(35, 35, 35));
         assert!(!is_dark_rgb(239, 239, 239));
+    }
+
+    #[test]
+    fn resolves_standard_icons_for_selected_theme() {
+        let Some(theme) = icon_theme() else {
+            return;
+        };
+        cosmic::icon_theme::set_default(theme);
+        for name in REQUIRED_ICONS {
+            let resolved = cosmic::widget::icon::from_name(*name).path().is_some()
+                || find_icon_path(name).is_some();
+            assert!(resolved, "missing standard icon {name}");
+        }
     }
 }
