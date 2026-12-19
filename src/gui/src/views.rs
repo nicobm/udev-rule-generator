@@ -360,6 +360,13 @@ impl App {
         ) {
             row = row.push(button);
         }
+        row = row.push(icon_button(
+            "view-conceal-symbolic",
+            tr!("Ocultar este dispositivo"),
+            Some(Message::ShowDialog(Dialog::Hide(KnownDevice::from_connected(
+                device,
+            )))),
+        ));
         row = row.push(badge(tr!("Conectado")));
         let active = self.state.pending.unknown.contains_key(&identity);
         row.push(
@@ -445,7 +452,7 @@ impl App {
         }
         let space = cosmic::theme::spacing();
         let mut list = widget::list_column();
-        for (device, _record, ignored) in items {
+        for (device, record, ignored) in items {
             let identity = device_identity(&device);
             let subtitle = format!(
                 "{} · {} · {}",
@@ -461,6 +468,22 @@ impl App {
                 .spacing(space.space_xs)
                 .align_y(Alignment::Center)
                 .push(title_block(device.display_name(), subtitle));
+            row = row.push(icon_button(
+                "document-edit-symbolic",
+                tr!("Editar alias"),
+                Some(Message::ShowDialog(Dialog::Alias {
+                    id: identity.clone(),
+                    name: device.display_name(),
+                    input: self.state.store.alias_for(&identity),
+                })),
+            ));
+            let hidden_record =
+                record.unwrap_or_else(|| KnownDevice::from_connected(&device));
+            row = row.push(icon_button(
+                "view-conceal-symbolic",
+                tr!("Ocultar este dispositivo"),
+                Some(Message::ShowDialog(Dialog::Hide(hidden_record))),
+            ));
             if ignored {
                 row = row.push(tip(
                     widget::text::caption(tr!("Ignorado")),

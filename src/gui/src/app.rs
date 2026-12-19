@@ -878,6 +878,9 @@ impl App {
         };
         match result {
             Ok(()) => {
+                if self.state.store.get(&record.id).is_none() {
+                    self.state.store.update(record.clone());
+                }
                 self.state.store.set_hidden(&record.id, true);
                 let _ = self
                     .state

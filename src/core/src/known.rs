@@ -336,6 +336,27 @@ impl KnownDevice {
         }
     }
 
+    /// Registro mínimo para un mando conectado que todavía no tiene regla.
+    pub fn from_connected(device: &Joystick) -> KnownDevice {
+        KnownDevice {
+            id: device_identity(device),
+            name: device.display_name(),
+            vendor: device.vendor.clone(),
+            model: device.model.clone(),
+            vendor_id: device.vendor_id.clone(),
+            product_id: device.product_id.clone(),
+            bus: device.bus.clone(),
+            serial: device.serial.clone(),
+            input_names: device.input_names.clone(),
+            action: "allow".to_string(),
+            active: false,
+            updated_at: now_iso(),
+            ignorable: device.is_ignorable(),
+            usb_path: usb_sysname_from_devpaths(&device.devpaths),
+            ..KnownDevice::default()
+        }
+    }
+
     /// Registro para un dispositivo deshabilitado por unbind del HID.
     pub fn from_ignored(device: &Joystick, driver: &str, ignored: bool) -> KnownDevice {
         KnownDevice {

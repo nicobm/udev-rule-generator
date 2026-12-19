@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Adds the missing edit-alias and hide-device actions to connected and ignored
+  device rows, persisting hidden records for devices without a saved rule.
 - Removes the fixed 720px content width so the device list and panels expand
   with the application window when it is resized.
 - Downloads missing optional preset ZIPs on demand from the three pinned

@@ -167,6 +167,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Dispositivos que no se muestran en la ventana principal.", "Devices that are not shown in the main window."),
     ("Driver HID no válido: {value!r}", "Invalid HID driver: {value!r}"),
     ("Driver USB no válido: {value!r}", "Invalid USB driver: {value!r}"),
+    ("Editar alias", "Edit alias"),
     ("Ejemplos:\n  udev-rule-generator --gui\n  udev-rule-generator --list\n  udev-rule-generator --device 1 --dry-run\n  udev-rule-generator --device 045e:02fd --yes\n  udev-rule-generator --presets steam\n  udev-rule-generator --installed\n  udev-rule-generator --known\n  udev-rule-generator --disable-known 045e:02fd --yes\n\nProyecto: {project}\nProblemas: {issues}", "Examples:\n  udev-rule-generator --gui\n  udev-rule-generator --list\n  udev-rule-generator --device 1 --dry-run\n  udev-rule-generator --device 045e:02fd --yes\n  udev-rule-generator --presets steam\n  udev-rule-generator --installed\n  udev-rule-generator --known\n  udev-rule-generator --disable-known 045e:02fd --yes\n\nProject: {project}\nIssues: {issues}"),
     ("Ejes: {values}", "Axes: {values}"),
     ("El alias no puede estar vacío.", "The alias cannot be empty."),
