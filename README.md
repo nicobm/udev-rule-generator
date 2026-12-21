@@ -1,67 +1,29 @@
 # udev-rule-generator
 
+Detects joysticks and gamepads on Linux and generates udev rules to enable them.
+
 A Linux tool written in Rust with a COSMIC (`libcosmic`/iced) desktop interface that detects joysticks and gamepads and creates udev rules to **enable** them. Each saved device has exactly two states: its rule is enabled or disabled. The COSMIC desktop application is the primary interface; the terminal interface exposes the same operations for scripting and headless use.
+
+The repository and main CLI package are named `udev-rule-generator`; the workspace also contains the `udev-rule-generator-core`, `udev-rule-generator-gui`, and `udev-rule-generator-tools` crates.
 
 The app **never installs rules automatically**. It only writes to `/etc/udev/rules.d` after you choose a rule and authenticate through the system polkit dialog. No password is stored.
 
-## How to build and install
+## Table of Contents
 
-Build the workspace natively with Cargo:
+- [Background](#background)
+- [Install](#install)
+- [Usage](#usage)
+- [Project Layout](#project-layout)
+- [External Rule Packages](#external-rule-packages)
+- [Authentication & Files Created](#authentication--files-created)
+- [Development & Testing](#development--testing)
+- [Troubleshooting](#troubleshooting)
+- [Maintainers](#maintainers)
+- [Thanks](#thanks)
+- [Contributing](#contributing)
+- [License](#license)
 
-```bash
-cargo build --release --workspace
-```
-
-Install the binaries, `.desktop` launcher, icons, and metainfo for the current
-user (no `sudo` required):
-
-```bash
-cargo run --release -p udev-rule-generator -- install
-```
-
-That installs:
-
-- `~/.local/bin/udev-rule-generator`
-- `~/.local/bin/udev-rule-generator-gui`
-- `~/.local/share/applications/io.github.nicobm.UdevRuleGenerator.desktop`
-- `~/.local/share/metainfo/io.github.nicobm.UdevRuleGenerator.metainfo.xml`
-- `~/.local/share/icons/hicolor/scalable/{apps,actions}/*.svg`
-
-Make sure `~/.local/bin` is in your `PATH`, then run `udev-rule-generator-gui`
-or open **udev-rule-generator** from the applications menu.
-
-Alternatively, use `cargo install` for the binaries and then install the desktop
-assets with the same command:
-
-```bash
-cargo install --locked --path src/cli --root ~/.local
-cargo install --locked --path src/gui --root ~/.local
-~/.local/bin/udev-rule-generator install
-```
-
-`cargo install` alone only installs binaries; the `install` subcommand is what
-installs the `.desktop` file, icons, and metainfo needed for the application
-menu entry.
-
-The optional upstream rule packages are downloaded on demand when enabled; see [External Rule Packages](#6-external-rule-packages).
-
-## Index
-
-1. [Overview](#1-overview)
-2. [Technologies Used](#2-technologies-used)
-3. [Project Layout](#3-project-layout)
-4. [Build and Runtime Dependencies](#4-build-and-runtime-dependencies)
-5. [Usage (GUI & CLI)](#5-usage-gui--cli)
-6. [External Rule Packages](#6-external-rule-packages)
-7. [Authentication & Files Created](#7-authentication--files-created)
-8. [Development & Testing](#8-development--testing)
-9. [Troubleshooting](#9-troubleshooting)
-10. [License](#10-license)
-11. [Credits and Acknowledgments](#11-credits-and-acknowledgments)
-
----
-
-## 1. Overview
+## Background
 
 ![udev-rule-generator demo](docs/demo.gif)
 
@@ -84,49 +46,22 @@ Copying broad rules from the internet is fragile. `udev-rule-generator` detects 
 - Automatic language detection for English (US/UK) and Spanish.
 - Automatic light/dark theme detection from the XDG desktop portal, with local fallbacks for LXQt palettes and GTK/KDE settings.
 - Wayland-only COSMIC GUI (requires `WAYLAND_DISPLAY` or `WAYLAND_SOCKET`) rendered with `wgpu`: Vulkan preferred, with OpenGL/GLES fallback.
-- 100% Rust workspace (no Python dependencies at runtime or build time), with unsafe code forbidden in every workspace crate. The current COSMIC/Wayland stack still links the C library `libxkbcommon`; see [Build and Runtime Dependencies](#4-build-and-runtime-dependencies).
+- 100% Rust workspace (no Python dependencies at runtime or build time), with unsafe code forbidden in every workspace crate. The current COSMIC/Wayland stack still links the C library `libxkbcommon`; see [Dependencies](#dependencies).
 
 ---
 
-## 2. Technologies Used
+### Technologies Used
 
 - **Language:** 100% pure Rust (Edition 2021, MSRV 1.93), including all developer and verification tools in [`tools/`](tools/).
-- **GUI:** Wayland-only COSMIC interface via `libcosmic` (iced), without GTK, GLib, or libadwaita bindings in the application crates. Rendering uses `wgpu` with Vulkan preferred and OpenGL/GLES fallback. `src/gui` declares `#![forbid(unsafe_code)]`. The underlying Wayland stack links `libxkbcommon` (a C library); see Section 4.
+- **GUI:** Wayland-only COSMIC interface via `libcosmic` (iced), without GTK, GLib, or libadwaita bindings in the application crates. Rendering uses `wgpu` with Vulkan preferred and OpenGL/GLES fallback. `src/gui` declares `#![forbid(unsafe_code)]`. The underlying Wayland stack links `libxkbcommon` (a C library); see Dependencies.
 - **Privilege Elevation:** `pkexec` invoking the Rust binary in `--helper` mode — no shell helper scripts.
 - **Packaging:** native Cargo build; binaries and desktop assets are installed for the current user under `~/.local` without root privileges.
 
 ---
 
-## 3. Project Layout
+## Install
 
-```text
-udev-rule-generator/
-├── Cargo.toml                         # Cargo workspace
-├── Cargo.lock                         # Pinned dependency lockfile
-├── CHANGELOG.md
-├── LICENSE                            # MIT license
-├── SECURITY.md                        # Security & privilege boundary notes
-├── THIRD_PARTY_NOTICES.md             # Third-party preset licenses
-├── VERSION
-├── data/                              # GUI icons, .desktop, and metainfo XML
-├── docs/                              # Demo recording and port notes (docs/port/)
-├── tools/                             # Pure-Rust maintainer & test tools
-│   ├── Cargo.toml
-│   ├── fixtures/                      # udevadm test fixtures
-│   ├── golden/                        # Recorded CLI golden outputs
-│   ├── i18n-es-en.json                # Spanish-to-English translation table
-│   └── src/bin/
-│       ├── gen_i18n.rs                # Generates src/core/src/i18n_data.rs
-│       └── test_build.rs              # Native CLI golden & helper test runner
-└── src/
-    ├── core/                          # udev-rule-generator-core: detection, rules, presets, backup
-    ├── cli/                           # udev-rule-generator: terminal interface & --helper
-    └── gui/                           # udev-rule-generator-gui: COSMIC interface
-```
-
----
-
-## 4. Build and Runtime Dependencies
+### Dependencies
 
 ### System dependencies (build)
 
@@ -179,7 +114,48 @@ Although all application and tool crates are written in Rust, and `src/gui` deni
 
 ---
 
-## 5. Usage (GUI & CLI)
+### Build and Install
+
+Build the workspace natively with Cargo:
+
+```bash
+cargo build --release --workspace
+```
+
+Install the binaries, `.desktop` launcher, icons, and metainfo for the current
+user (no `sudo` required):
+
+```bash
+cargo run --release -p udev-rule-generator -- install
+```
+
+That installs:
+
+- `~/.local/bin/udev-rule-generator`
+- `~/.local/bin/udev-rule-generator-gui`
+- `~/.local/share/applications/io.github.nicobm.UdevRuleGenerator.desktop`
+- `~/.local/share/metainfo/io.github.nicobm.UdevRuleGenerator.metainfo.xml`
+- `~/.local/share/icons/hicolor/scalable/{apps,actions}/*.svg`
+
+Make sure `~/.local/bin` is in your `PATH`, then run `udev-rule-generator-gui`
+or open **udev-rule-generator** from the applications menu.
+
+Alternatively, use `cargo install` for the binaries and then install the desktop
+assets with the same command:
+
+```bash
+cargo install --locked --path src/cli --root ~/.local
+cargo install --locked --path src/gui --root ~/.local
+~/.local/bin/udev-rule-generator install
+```
+
+`cargo install` alone only installs binaries; the `install` subcommand is what
+installs the `.desktop` file, icons, and metainfo needed for the application
+menu entry.
+
+The optional upstream rule packages are downloaded on demand when enabled; see [External Rule Packages](#external-rule-packages).
+
+## Usage
 
 ### GUI
 
@@ -230,7 +206,36 @@ udev-rule-generator --remove 10-udev-rule-generator-gamepad-045e-02fd-xbox-wirel
 
 ---
 
-## 6. External Rule Packages
+## Project Layout
+
+```text
+udev-rule-generator/
+├── Cargo.toml                         # Cargo workspace
+├── Cargo.lock                         # Pinned dependency lockfile
+├── CHANGELOG.md
+├── LICENSE                            # MIT license
+├── SECURITY.md                        # Security & privilege boundary notes
+├── THIRD_PARTY_NOTICES.md             # Third-party preset licenses
+├── VERSION
+├── data/                              # GUI icons, .desktop, and metainfo XML
+├── docs/                              # Demo recording and port notes (docs/port/)
+├── tools/                             # Pure-Rust maintainer & test tools
+│   ├── Cargo.toml
+│   ├── fixtures/                      # udevadm test fixtures
+│   ├── golden/                        # Recorded CLI golden outputs
+│   ├── i18n-es-en.json                # Spanish-to-English translation table
+│   └── src/bin/
+│       ├── gen_i18n.rs                # Generates src/core/src/i18n_data.rs
+│       └── test_build.rs              # Native CLI golden & helper test runner
+└── src/
+    ├── core/                          # udev-rule-generator-core: detection, rules, presets, backup
+    ├── cli/                           # udev-rule-generator: terminal interface & --helper
+    └── gui/                           # udev-rule-generator-gui: COSMIC interface
+```
+
+---
+
+## External Rule Packages
 
 Three optional rule packages are downloaded on demand from their pinned upstream URLs when you enable them in the GUI or run `--presets`, and stored inside `~/.local/share/udev-rule-generator/presets`:
 
@@ -244,7 +249,7 @@ Rules containing executable `RUN`, `PROGRAM`, or `IMPORT` directives (other than
 
 ---
 
-## 7. Authentication & Files Created
+## Authentication & Files Created
 
 When writing to `/etc/udev/rules.d`, the app copies its Rust CLI binary to a temporary directory and runs it via `pkexec --helper`. See [`SECURITY.md`](SECURITY.md) for the threat model.
 
@@ -255,7 +260,7 @@ Files created:
 
 ---
 
-## 8. Development & Testing
+## Development & Testing
 
 ```bash
 cargo build --workspace
@@ -278,7 +283,7 @@ cargo run -p udev-rule-generator-tools --bin gen-i18n
 
 ---
 
-## 9. Troubleshooting
+## Troubleshooting
 
 - **No joystick appears:**
   ```bash
@@ -297,13 +302,19 @@ cargo run -p udev-rule-generator-tools --bin gen-i18n
 
 ---
 
-## 10. License
+## Maintainers
 
-The project code is licensed under the **MIT License** ([`LICENSE`](LICENSE)). `steam-devices` and `game-devices-udev` are MIT; `udev-joystick-blacklist` is public domain. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- [nicobm](https://github.com/nicobm)
 
----
-
-## 11. Credits and Acknowledgments
+## Thanks
 
 - **ValveSoftware/steam-devices**, **fabiscafe/game-devices-udev**, and **denilsonsa/udev-joystick-blacklist** for the optional upstream udev rule packages.
 - Developed with AI assistance from **DeepSeek**.
+
+## Contributing
+
+Questions and bug reports are welcome in [GitHub Issues](https://github.com/nicobm/udev-rule-generator/issues). Pull requests are accepted; keep the workspace safe Rust, avoid adding automatic rule installation or root helpers, and make sure formatting, Clippy, workspace tests, and the golden tool checks pass before opening one.
+
+## License
+
+The project code is licensed under the **MIT License** ([`LICENSE`](LICENSE), © 2026 Nicolás (nicobm)). `steam-devices` and `game-devices-udev` are MIT; `udev-joystick-blacklist` is public domain. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
