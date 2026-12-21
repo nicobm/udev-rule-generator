@@ -58,10 +58,9 @@ pub fn icon_theme() -> Option<String> {
     if let Some(value) = env::var("UDEV_RULE_GENERATOR_ICON_THEME")
         .ok()
         .filter(|value| !value.is_empty())
+        && theme_installed(&value)
     {
-        if theme_installed(&value) {
-            return Some(value);
-        }
+        return Some(value);
     }
     if is_cosmic_session() && theme_has_required_icons("Cosmic") {
         return Some("Cosmic".to_string());
@@ -330,10 +329,10 @@ fn kde_preference() -> Option<bool> {
     let home = config_home()?;
     let text = fs::read_to_string(home.join("kdeglobals")).ok()?;
     let ini = parse_ini(&text);
-    if let Some(scheme) = get(&ini, "General", "ColorScheme") {
-        if scheme.to_ascii_lowercase().contains("dark") {
-            return Some(true);
-        }
+    if let Some(scheme) = get(&ini, "General", "ColorScheme")
+        && scheme.to_ascii_lowercase().contains("dark")
+    {
+        return Some(true);
     }
     let color = get(&ini, "Colors:Window", "BackgroundNormal")
         .or_else(|| get(&ini, "Colors:View", "BackgroundNormal"))?;

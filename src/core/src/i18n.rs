@@ -62,10 +62,10 @@ pub fn detect_language(locale: Option<&str>) -> Language {
 
 /// Idioma activo (se detecta la primera vez que se consulta).
 pub fn language() -> Language {
-    if let Ok(language) = LANGUAGE.read() {
-        if let Some(language) = *language {
-            return language;
-        }
+    if let Ok(language) = LANGUAGE.read()
+        && let Some(language) = *language
+    {
+        return language;
     }
     let detected = detect_language(None);
     if let Ok(mut language) = LANGUAGE.write() {

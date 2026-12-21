@@ -327,7 +327,7 @@ impl App {
         row = row.push(icon_button(
             "view-conceal-symbolic",
             tr!("Ocultar este dispositivo"),
-            Some(Message::ShowDialog(Dialog::Hide(record.clone()))),
+            Some(Message::ShowDialog(Dialog::Hide(Box::new(record.clone())))),
         ));
         if let Some(device) = connected {
             let label = if device.js_devices.is_empty() {
@@ -347,7 +347,7 @@ impl App {
         let id = record.id.clone();
         row.push(
             widget::toggler(active)
-                .on_toggle_maybe((!self.busy).then(|| move |value| Message::KnownToggled(id.clone(), value))),
+                .on_toggle_maybe((!self.busy).then_some(move |value| Message::KnownToggled(id.clone(), value))),
         )
         .into()
     }
@@ -388,15 +388,15 @@ impl App {
         row = row.push(icon_button(
             "view-conceal-symbolic",
             tr!("Ocultar este dispositivo"),
-            Some(Message::ShowDialog(Dialog::Hide(KnownDevice::from_connected(
-                device,
+            Some(Message::ShowDialog(Dialog::Hide(Box::new(
+                KnownDevice::from_connected(device),
             )))),
         ));
         row = row.push(badge(tr!("Conectado")));
         let active = self.state.pending.unknown.contains_key(&identity);
         row.push(
             widget::toggler(active)
-                .on_toggle_maybe((!self.busy).then(|| move |value| Message::UnknownToggled(identity.clone(), value))),
+                .on_toggle_maybe((!self.busy).then_some(move |value| Message::UnknownToggled(identity.clone(), value))),
         )
         .into()
     }
@@ -507,7 +507,7 @@ impl App {
             row = row.push(icon_button(
                 "view-conceal-symbolic",
                 tr!("Ocultar este dispositivo"),
-                Some(Message::ShowDialog(Dialog::Hide(hidden_record))),
+                Some(Message::ShowDialog(Dialog::Hide(Box::new(hidden_record)))),
             ));
             if ignored {
                 row = row.push(tip(
@@ -521,7 +521,7 @@ impl App {
                 tr!("Deshabilitar y liberar el nodo js")
             };
             let toggle = widget::toggler(ignored).on_toggle_maybe(
-                (!self.busy).then(|| move |value| Message::IgnoredToggled(identity.clone(), value)),
+                (!self.busy).then_some(move |value| Message::IgnoredToggled(identity.clone(), value)),
             );
             list = list.add(row.push(tip(toggle, tooltip)));
         }
@@ -608,7 +608,7 @@ impl App {
                 ))
                 .push(widget::toggler(active).on_toggle_maybe(
                     (!self.busy && available)
-                        .then(|| move |value| Message::PresetToggled(toggle_id.clone(), value)),
+                        .then_some(move |value| Message::PresetToggled(toggle_id.clone(), value)),
                 ));
             list = list.add(row);
         }
@@ -915,7 +915,7 @@ impl App {
                 .join(" · ")
             };
             let button = widget::button::standard(tr!("Probar botones")).on_press_maybe(
-                (!device.event_devices.is_empty()).then(|| Message::OpenDeviceTest(device.clone())),
+                (!device.event_devices.is_empty()).then(|| Message::OpenDeviceTest(Box::new(device.clone()))),
             );
             list = list.add(
                 widget::row::with_capacity(2)

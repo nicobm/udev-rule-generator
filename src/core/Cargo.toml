@@ -16,9 +16,6 @@ tar.workspace = true
 flate2.workspace = true
 zip.workspace = true
 indexmap.workspace = true
-textwrap = "0.16"
-ureq.workspace = true
-rustls-pure.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

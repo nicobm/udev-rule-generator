@@ -191,10 +191,10 @@ impl UdevMonitor {
                 handle_line(line.trim_end_matches('\n'), &mut event);
             }
             deliver(&mut event);
-            if !stop.load(Ordering::SeqCst) {
-                if let Some(callback) = on_failure {
-                    callback();
-                }
+            if !stop.load(Ordering::SeqCst)
+                && let Some(callback) = on_failure
+            {
+                callback();
             }
         }));
         true

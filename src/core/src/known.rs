@@ -196,10 +196,10 @@ impl KnownDevice {
 
     /// Regenera la regla con el formato actual de la app.
     pub fn build_spec(&self) -> Result<RuleSpec, String> {
-        if !self.vendor_id.is_empty() && !self.product_id.is_empty() && !self.name.is_empty() {
-            if let Ok(spec) = build_rule(&self.to_joystick(), RuleAction::Allow) {
-                return Ok(spec);
-            }
+        if !self.vendor_id.is_empty() && !self.product_id.is_empty() && !self.name.is_empty()
+            && let Ok(spec) = build_rule(&self.to_joystick(), RuleAction::Allow)
+        {
+            return Ok(spec);
         }
         if is_legacy_ignore(&self.content) {
             return Err(tr!(
@@ -398,14 +398,14 @@ impl KnownDevice {
         let kernel_regex = Regex::new(r#"KERNELS=="\*([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\*""#)
             .expect("regex válida");
         let kernel_ids = kernel_regex.captures(&content);
-        if vendor_id.is_empty() || product_id.is_empty() {
-            if let Some(captures) = &kernel_ids {
-                if vendor_id.is_empty() {
-                    vendor_id = captures[1].to_lowercase();
-                }
-                if product_id.is_empty() {
-                    product_id = captures[2].to_lowercase();
-                }
+        if (vendor_id.is_empty() || product_id.is_empty())
+            && let Some(captures) = &kernel_ids
+        {
+            if vendor_id.is_empty() {
+                vendor_id = captures[1].to_lowercase();
+            }
+            if product_id.is_empty() {
+                product_id = captures[2].to_lowercase();
             }
         }
         if vendor_id.is_empty() || product_id.is_empty() {
@@ -685,10 +685,11 @@ impl KnownDevices {
                 if survivor != matched {
                     self.devices.shift_remove(&matched);
                     for mapping in [&mut self.aliases, &mut self.icons, &mut self.colors] {
-                        if let Some(value) = mapping.shift_remove(&matched) {
-                            if !value.is_empty() && !mapping.contains_key(&survivor) {
-                                mapping.insert(survivor.clone(), value);
-                            }
+                        if let Some(value) = mapping.shift_remove(&matched)
+                            && !value.is_empty()
+                            && !mapping.contains_key(&survivor)
+                        {
+                            mapping.insert(survivor.clone(), value);
                         }
                     }
                     self.order = self
@@ -837,10 +838,11 @@ impl KnownDevices {
         self.devices.insert(identity.clone(), record);
         for mapping in [&mut self.aliases, &mut self.icons, &mut self.colors] {
             for old_key in [&matched, &identity] {
-                if let Some(value) = mapping.shift_remove(old_key) {
-                    if !value.is_empty() && !mapping.contains_key(&identity) {
-                        mapping.insert(identity.clone(), value);
-                    }
+                if let Some(value) = mapping.shift_remove(old_key)
+                    && !value.is_empty()
+                    && !mapping.contains_key(&identity)
+                {
+                    mapping.insert(identity.clone(), value);
                 }
             }
         }

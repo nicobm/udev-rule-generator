@@ -11,13 +11,13 @@ const DEVICE_DIRS: &[&str] = &["/dev", "/dev/input"];
 
 /// Devuelve si uinput está cargado o compilado en el kernel.
 pub fn uinput_available(host: &Host) -> bool {
-    if let Ok(value) = std::env::var("TEST_UINPUT_OFF") {
-        if matches!(
+    if let Ok(value) = std::env::var("TEST_UINPUT_OFF")
+        && matches!(
             value.trim().to_lowercase().as_str(),
             "1" | "true" | "yes" | "on"
-        ) {
-            return false;
-        }
+        )
+    {
+        return false;
     }
 
     let mut directories: Vec<&str> = vec!["/sys/module"];

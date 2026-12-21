@@ -2,14 +2,13 @@
 resolver = "2"
 members = [
     "src/core",
-    "src/cli",
     "src/gui",
     "tools",
 ]
 
 [workspace.package]
 version = "1.19.0"
-edition = "2021"
+edition = "2024"
 rust-version = "1.93"
 license = "MIT"
 
@@ -19,13 +18,11 @@ regex = "1"
 unicode-normalization = "0.1"
 sha2 = "0.10"
 sha1 = "0.10"
-tar = "0.4"
+tar = { version = "0.4", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 indexmap = { version = "2", features = ["serde"] }
 udev-rule-generator-core = { path = "src/core" }
-ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
-rustls-pure = "0.15"
 zbus = { version = "6", default-features = false, features = ["tokio"] }
 
 [profile.release]

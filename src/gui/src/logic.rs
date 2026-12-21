@@ -557,10 +557,10 @@ pub fn compute_apply_plan(
                 .as_ref()
                 .map(|record| record.hid_driver.clone())
                 .unwrap_or_default();
-            if driver.is_empty() {
-                if let Some(hid_device) = hid_device {
-                    driver = hid_device.driver.clone();
-                }
+            if driver.is_empty()
+                && let Some(hid_device) = hid_device
+            {
+                driver = hid_device.driver.clone();
             }
             if driver.is_empty() {
                 driver = "hid-generic".to_string();
@@ -583,7 +583,7 @@ pub fn compute_apply_plan(
         let usb_rebinds = if ignored_ids.is_empty() {
             Vec::new()
         } else {
-            usb_rebinds_for_compaction(&connected, &ignored_ids)
+            usb_rebinds_for_compaction(connected, &ignored_ids)
         };
 
         let mut message;

@@ -1,11 +1,10 @@
-//! Paquetes opcionales de reglas udev incluidas como archivos ZIP.
+//! Paquetes opcionales de reglas udev incluidos como archivos ZIP o TAR.GZ.
 //!
-//! Port de `core/presets.py`.  El único acceso a red de la aplicación es la
-//! descarga bajo demanda de estos tres ZIP desde sus URLs fijadas.
+//! Port de `core/presets.py`. La aplicación no accede a la red: el usuario
+//! elige el archivo local del paquete desde la GUI.
 
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use regex::Regex;
 
@@ -20,8 +19,6 @@ pub const GAME_DEVICES_ZIP: &str =
 pub const JOYSTICK_BLACKLIST_ZIP: &str =
     "https://github.com/denilsonsa/udev-joystick-blacklist/archive/1c5c9ccb69ea4ae42251aaa4c5a40a54766e6551.zip";
 
-/// Hosts permitidos para descargar los ZIP.
-pub const ALLOWED_HOSTS: &[&str] = &["github.com", "codeberg.org", "codeload.github.com"];
 pub const MAX_RULE_BYTES: usize = 1_000_000;
 pub const MAX_ARCHIVE_BYTES: usize = 50_000_000;
 
@@ -239,10 +236,10 @@ pub fn preset_dir() -> PathBuf {
     if let Some(value) = std::env::var_os("UDEV_RULE_GENERATOR_PRESETS") {
         return PathBuf::from(value);
     }
-    if let Some(directory) = user_preset_dir() {
-        if directory.is_dir() {
-            return directory;
-        }
+    if let Some(directory) = user_preset_dir()
+        && directory.is_dir()
+    {
+        return directory;
     }
     for installed in [
         "/usr/local/share/udev-rule-generator/presets",
@@ -253,32 +250,22 @@ pub fn preset_dir() -> PathBuf {
             return installed.to_path_buf();
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(directory) = exe.parent() {
-            let candidate = directory.join("../share/udev-rule-generator/presets");
-            if candidate.is_dir() {
-                return candidate;
-            }
-            let candidate = directory.join("../../data/presets");
-            if candidate.is_dir() {
-                return candidate;
-            }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(directory) = exe.parent()
+    {
+        let candidate = directory.join("../share/udev-rule-generator/presets");
+        if candidate.is_dir() {
+            return candidate;
+        }
+        let candidate = directory.join("../../data/presets");
+        if candidate.is_dir() {
+            return candidate;
         }
     }
     if let Some(directory) = user_preset_dir() {
         return directory;
     }
     PathBuf::from("data/presets")
-}
-
-fn preset_url_allowed(preset: &Preset) -> bool {
-    let url = preset.url.as_str();
-    let known_url = [STEAM_ZIP, GAME_DEVICES_ZIP, JOYSTICK_BLACKLIST_ZIP].contains(&url);
-    let host_allowed = url
-        .strip_prefix("https://")
-        .and_then(|rest| rest.split('/').next())
-        .is_some_and(|host| ALLOWED_HOSTS.contains(&host));
-    known_url && host_allowed
 }
 
 fn read_preset_file(path: &Path, preset: &Preset) -> Result<Vec<u8>, String> {
@@ -305,99 +292,6 @@ fn read_preset_file(path: &Path, preset: &Preset) -> Result<Vec<u8>, String> {
 pub fn read_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
     let path = preset_dir().join(&preset.zip_name);
     read_preset_file(&path, preset)
-}
-
-fn download_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
-    let tls = ureq::tls::TlsConfig::builder()
-        .provider(ureq::tls::TlsProvider::Rustls)
-        .unversioned_rustls_crypto_provider(std::sync::Arc::new(rustls_pure::provider()))
-        .build();
-    let config = ureq::Agent::config_builder()
-        .tls_config(tls)
-        .timeout_global(Some(Duration::from_secs(120)))
-        .max_redirects(5)
-        .user_agent(format!("udev-rule-generator/{}", crate::__VERSION))
-        .build();
-    let agent = config.new_agent();
-    let mut response = agent
-        .get(&preset.url)
-        .call()
-        .map_err(|error| download_error(preset, error))?;
-    response
-        .body_mut()
-        .with_config()
-        .limit(MAX_ARCHIVE_BYTES as u64)
-        .read_to_vec()
-        .map_err(|error| download_error(preset, error))
-}
-
-fn download_error(preset: &Preset, error: impl std::fmt::Display) -> String {
-    tr!(
-        "No se pudo descargar {name}: {error}",
-        "name" => preset.zip_name.clone(),
-        "error" => error.to_string()
-    )
-}
-
-/// Devuelve el ZIP del paquete, descargándolo solo si falta en disco.
-///
-/// La descarga se limita a las tres URLs fijadas de los presets oficiales.
-pub fn ensure_bundled_zip(preset: &Preset) -> Result<Vec<u8>, String> {
-    let local_path = preset_dir().join(&preset.zip_name);
-    if local_path.is_file() {
-        return read_preset_file(&local_path, preset);
-    }
-    if std::env::var_os("UDEV_RULE_GENERATOR_NO_DOWNLOAD")
-        .filter(|value| !value.is_empty())
-        .is_some()
-    {
-        return read_bundled_zip(preset);
-    }
-    if !preset_url_allowed(preset) {
-        return Err(tr!(
-            "La URL del paquete {name} no está permitida.",
-            "name" => preset.title.clone()
-        ));
-    }
-    let safe_name = crate::host::safe_filename(&preset.zip_name)?;
-    let directory = std::env::var_os("UDEV_RULE_GENERATOR_PRESETS")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(user_preset_dir)
-        .unwrap_or_else(preset_dir);
-    std::fs::create_dir_all(&directory).map_err(|error| {
-        tr!(
-            "No se pudo descargar {name}: {error}",
-            "name" => preset.zip_name.clone(),
-            "error" => error.to_string()
-        )
-    })?;
-    let destination = directory.join(safe_name);
-    let partial = directory.join(format!(".{safe_name}.{}.part", std::process::id()));
-    let result = (|| -> Result<Vec<u8>, String> {
-        let data = download_bundled_zip(preset)?;
-        if data.len() > MAX_ARCHIVE_BYTES {
-            return Err(tr!(
-                "El archivo de {name} es demasiado grande.",
-                "name" => preset.title.clone()
-            ));
-        }
-        if !archive_matches_preset(&data, preset) {
-            return Err(tr!(
-                "El contenido del archivo no corresponde a {name}.",
-                "name" => preset.title.clone()
-            ));
-        }
-        discover_archive(&data, preset)?;
-        std::fs::write(&partial, &data).map_err(|error| download_error(preset, error))?;
-        std::fs::rename(&partial, &destination)
-            .map_err(|error| download_error(preset, error))?;
-        Ok(data)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&partial);
-    }
-    result
 }
 
 const ARCHIVE_SUFFIXES: &[&str] = &[".zip", ".tar.gz", ".tgz"];
@@ -461,10 +355,10 @@ fn archive_entry_names(data: &[u8]) -> Vec<String> {
         let Ok(entry) = entry else {
             return Vec::new();
         };
-        if entry.header().entry_type().is_file() {
-            if let Ok(path) = entry.path() {
-                names.push(path.to_string_lossy().into_owned());
-            }
+        if entry.header().entry_type().is_file()
+            && let Ok(path) = entry.path()
+        {
+            names.push(path.to_string_lossy().into_owned());
         }
     }
     names
@@ -784,7 +678,7 @@ pub fn preset_files(
     for preset in presets {
         let data = match archives.and_then(|archives| archives.get(&preset.id)) {
             Some(data) => data.clone(),
-            None => ensure_bundled_zip(preset)?,
+            None => read_bundled_zip(preset)?,
         };
         files.extend(discover_archive(&data, preset)?.files);
     }
@@ -811,16 +705,6 @@ mod tests {
         assert_eq!(select_presets("all").unwrap().len(), 3);
         assert!(select_presets("nope").is_err());
         assert!(select_presets("").is_err());
-    }
-
-    #[test]
-    fn only_pinned_preset_urls_are_downloadable() {
-        for preset in presets() {
-            assert!(preset_url_allowed(&preset));
-        }
-        let mut custom = steam_preset().remove(0);
-        custom.url = "https://example.com/rules.zip".into();
-        assert!(!preset_url_allowed(&custom));
     }
 
     #[test]

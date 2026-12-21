@@ -29,7 +29,7 @@
       <li>Ocultar dispositivos guardados y recuperarlos desde el menú Dispositivos ocultos.</li>
       <li>Paquetes opcionales steam-devices y game-devices-udev.</li>
       <li>Instalación con el diálogo de autenticación de polkit.</li>
-      <li>Interfaz de terminal y aplicación COSMIC (libcosmic).</li>
+      <li>Aplicación COSMIC (libcosmic).</li>
       <li>Cierra la ventana principal con Esc.</li>
     </ul>
     <p xml:lang="en">
@@ -51,7 +51,7 @@
       <li xml:lang="en">Hide saved devices and restore them from the Hidden devices menu.</li>
       <li xml:lang="en">Optional steam-devices and game-devices-udev packages.</li>
       <li xml:lang="en">Installation through the polkit authentication dialog.</li>
-      <li xml:lang="en">Terminal interface and COSMIC (libcosmic) application.</li>
+      <li xml:lang="en">COSMIC (libcosmic) application.</li>
       <li xml:lang="en">Closes the main window with Esc.</li>
     </ul>
   </description>

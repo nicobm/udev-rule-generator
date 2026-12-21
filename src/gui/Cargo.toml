@@ -22,7 +22,7 @@ zbus.workspace = true
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic"
 default-features = false
-features = ["wgpu", "tokio", "wayland", "xdg-portal"]
+features = ["tokio", "wayland", "xdg-portal"]
 
 [dev-dependencies]
 tempfile = "3"

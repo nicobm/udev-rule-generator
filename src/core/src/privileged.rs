@@ -97,10 +97,10 @@ fn js_index(device: &Joystick) -> Option<usize> {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if let Some(captures) = js_node().captures(&base) {
-            if let Ok(index) = captures[1].parse::<usize>() {
-                indices.push(index);
-            }
+        if let Some(captures) = js_node().captures(&base)
+            && let Ok(index) = captures[1].parse::<usize>()
+        {
+            indices.push(index);
         }
     }
     indices.into_iter().min()
@@ -372,9 +372,9 @@ fn install_as_root(host: &Host, files: &FileMap, trigger: &str) -> Result<Instal
 }
 
 const HELPER_NAME: &str = "privileged-helper";
-const HELPER_BINARY_NAME: &str = "udev-rule-generator";
+const HELPER_BINARY_NAME: &str = "udev-rule-generator-gui";
 
-/// Devuelve los bytes del binario de la CLI, que también atiende `--helper`.
+/// Devuelve los bytes del binario de la GUI, que también atiende `--helper`.
 pub fn helper_binary() -> Result<Vec<u8>, String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(value) = std::env::var_os("UDEV_RULE_GENERATOR_HELPER") {
@@ -382,18 +382,9 @@ pub fn helper_binary() -> Result<Vec<u8>, String> {
     }
     candidates.push(Path::new("/app/bin").join(HELPER_BINARY_NAME));
     if let Ok(exe) = std::env::current_exe() {
+        candidates.push(exe.clone());
         if let Some(directory) = exe.parent() {
             candidates.push(directory.join(HELPER_BINARY_NAME));
-            candidates.push(
-                directory
-                    .join("../../target/release")
-                    .join(HELPER_BINARY_NAME),
-            );
-            candidates.push(
-                directory
-                    .join("../../target/debug")
-                    .join(HELPER_BINARY_NAME),
-            );
         }
     }
     candidates.push(Path::new("target/release").join(HELPER_BINARY_NAME));
@@ -436,7 +427,7 @@ fn helper_apply(args: &[String], system: bool) -> Result<(), (i32, String)> {
     if args.len() < 2 {
         return Err((
             2,
-            "uso: udev-rule-generator --helper <rules_dir> <change|add> <acción>...".to_string(),
+            "uso: udev-rule-generator-gui --helper <rules_dir> <change|add> <acción>...".to_string(),
         ));
     }
     let rules_dir = PathBuf::from(&args[0]);

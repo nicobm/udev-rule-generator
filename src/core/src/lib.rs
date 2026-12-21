@@ -8,7 +8,6 @@
 #![forbid(unsafe_code)]
 
 pub mod backup;
-pub mod cli;
 pub mod devices;
 pub mod external;
 pub mod host;
@@ -26,20 +25,6 @@ pub mod uinput;
 pub mod userconfig;
 
 use indexmap::IndexMap;
-use std::sync::OnceLock;
-
-/// Lanzador de la GUI que registra el binario que la incluye.
-pub type GuiLauncher = fn() -> Result<i32, String>;
-
-static GUI_LAUNCHER: OnceLock<GuiLauncher> = OnceLock::new();
-
-pub fn set_gui_launcher(launcher: GuiLauncher) {
-    let _ = GUI_LAUNCHER.set(launcher);
-}
-
-pub fn gui_launcher() -> Option<GuiLauncher> {
-    GUI_LAUNCHER.get().copied()
-}
 
 pub const __VERSION: &str = "1.19.0";
 

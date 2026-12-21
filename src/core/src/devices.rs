@@ -258,10 +258,10 @@ pub fn parse_export_db(text: &str) -> Vec<(String, StringMap)> {
         for line in block.lines() {
             if let Some(rest) = line.strip_prefix("P: ") {
                 devpath = rest.trim().to_string();
-            } else if let Some(rest) = line.strip_prefix("E: ") {
-                if let Some((key, value)) = rest.split_once('=') {
-                    properties.insert(key.trim().to_string(), value.to_string());
-                }
+            } else if let Some(rest) = line.strip_prefix("E: ")
+                && let Some((key, value)) = rest.split_once('=')
+            {
+                properties.insert(key.trim().to_string(), value.to_string());
             }
         }
         if !properties.is_empty() {
@@ -311,11 +311,11 @@ pub fn parse_proc_blocks(text: &str) -> Vec<ProcInput> {
                 uniq = field(value, "").to_string();
             } else if let Some(value) = line.strip_prefix("H: Handlers=") {
                 handlers = value.split_whitespace().map(str::to_string).collect();
-            } else if line.starts_with("I: Bus=") {
-                if let Some(captures) = ids_regex.captures(line) {
-                    vendor_id = captures[1].to_lowercase();
-                    product_id = captures[2].to_lowercase();
-                }
+            } else if line.starts_with("I: Bus=")
+                && let Some(captures) = ids_regex.captures(line)
+            {
+                vendor_id = captures[1].to_lowercase();
+                product_id = captures[2].to_lowercase();
             }
         }
         if !name.is_empty() {
@@ -467,10 +467,10 @@ fn proc_names_for_handlers(
     let index = parse_proc_input(&text);
     let mut names = HashMap::new();
     for handler in handlers {
-        if let Some(info) = index.get(&handler) {
-            if !info.name.is_empty() {
-                names.insert(handler, info.name.clone());
-            }
+        if let Some(info) = index.get(&handler)
+            && !info.name.is_empty()
+        {
+            names.insert(handler, info.name.clone());
         }
     }
     names

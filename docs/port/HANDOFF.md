@@ -2,7 +2,7 @@
 
 ## Dónde está el port
 
-- Workspace de Cargo en la raíz: `src/core`, `src/cli`, `src/gui`.
+- Workspace de Cargo en la raíz: `src/core`, `src/gui`.
 - Python retirado: solo quedan `build.py` y `agent_tools/` (tests, goldens y tools).
 - `docs/port/MAP.md` tiene el estado por unidad; `DECISIONS.md` los ADR;
   `GLOSSARY.md` los nombres; `RULES.md` los acuerdos.
@@ -16,10 +16,6 @@ cargo fmt --all -- --check
 python3 -m pytest agent_tools -q
 ```
 
-`agent_tools/test_build.py` compila el workspace y compara la CLI de Rust
-contra las salidas grabadas en `agent_tools/golden/cli.json`, en 36 pruebas
-(goldens del CLI, capturas reales y apertura de cada diálogo) con `udevadm`,
-`pkexec`, `lsusb` y `pgrep` falsos.
 
 ## Pendientes conocidos
 

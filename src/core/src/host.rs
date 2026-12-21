@@ -204,13 +204,13 @@ impl HostApi for SystemHost {
             }
         };
 
-        if let Some(data) = input {
-            if let Some(mut stdin) = child.stdin.take() {
-                let data = data.to_vec();
-                std::thread::spawn(move || {
-                    let _ = stdin.write_all(&data);
-                });
-            }
+        if let Some(data) = input
+            && let Some(mut stdin) = child.stdin.take()
+        {
+            let data = data.to_vec();
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(&data);
+            });
         }
 
         // Leer stdout y stderr en paralelo: un pipe lleno bloquea al hijo y

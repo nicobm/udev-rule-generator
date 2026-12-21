@@ -70,7 +70,7 @@ pub enum Dialog {
         name: String,
         input: String,
     },
-    Hide(KnownDevice),
+    Hide(Box<KnownDevice>),
     Connection {
         sysname: String,
         authorized: bool,
@@ -144,7 +144,7 @@ pub enum Message {
     PresetInstalled(Result<(String, usize), String>),
     // Pruebas
     RulesTestDone(Arc<Vec<RulesTestResult>>),
-    OpenDeviceTest(Joystick),
+    OpenDeviceTest(Box<Joystick>),
 }
 
 /// Ejecuta `job` en un hilo y entrega el resultado como mensaje.
@@ -574,9 +574,9 @@ impl App {
         self.ticks = self.ticks.wrapping_add(1);
         self.drain_device_test();
         let mut tasks = Vec::new();
-        if self.monitor_dirty.swap(false, Ordering::SeqCst) {
-            tasks.push(self.refresh(true, true));
-        } else if self.monitor.is_some() && self.ticks % 50 == 0 {
+        if self.monitor_dirty.swap(false, Ordering::SeqCst)
+            || (self.monitor.is_some() && self.ticks.is_multiple_of(50))
+        {
             tasks.push(self.refresh(true, true));
         }
         Task::batch(tasks)
@@ -839,7 +839,7 @@ impl App {
                 let host = host();
                 let filename = record.filename.clone();
                 let remove = record.active && !filename.is_empty();
-                self.state.pending_hide = Some(record);
+                self.state.pending_hide = Some(*record);
                 job(
                     move || -> Result<(), String> {
                         if remove {
