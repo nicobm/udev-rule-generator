@@ -10,9 +10,9 @@ Many distributions lack udev rules for some controllers or omit rule sets such a
 
 ## Install
 
-Build dependencies: Rust 1.93+, `pkg-config`, `libxkbcommon` development files (`libxkbcommon-devel` / `libxkbcommon-dev`), `git`, and network access on the first build.
+Build dependencies: Rust 1.93+, `git`, and network access on the first build. No `pkg-config` or C development headers are needed.
 
-Runtime dependencies: a Wayland compositor, `libxkbcommon`, `udevadm`, `pkexec` with a polkit agent, and D-Bus with an XDG desktop portal backend for file dialogs and notifications. The GUI uses the pure-Rust software renderer, so it does not require Vulkan or OpenGL.
+Runtime dependencies: a Wayland compositor, the system `libxkbcommon.so.0` (already present in Wayland sessions), `udevadm`, `pkexec` with a polkit agent, and D-Bus with an XDG desktop portal backend for file dialogs and notifications. The GUI uses the pure-Rust software renderer, so it does not require Vulkan or OpenGL.
 
 ```bash
 cargo build --release --workspace
@@ -45,6 +45,7 @@ Rules with executable `RUN`, `PROGRAM`, or `IMPORT` directives are skipped.
 - Wayland-only COSMIC GUI via `libcosmic`/iced with the pure-Rust `tiny-skia` software renderer.
 - `pkexec --helper` for privileged writes; no runtime network access.
 - Pure-Rust direct dependencies for JSON, archives, hashing, regex, and normalization.
+- `src/gui/build.rs` generates a linker script so the build links against the runtime soname `libxkbcommon.so.0` without development packages.
 - Saved registry in `$XDG_CONFIG_HOME/udev-rule-generator/devices.json`.
 
 ## Thanks
