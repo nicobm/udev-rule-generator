@@ -2,21 +2,34 @@
 //!
 //! Port de `core/rules.py`.
 
-use regex::Regex;
-use sha1::{Digest, Sha1};
-use unicode_normalization::UnicodeNormalization;
-
 use crate::devices::Joystick;
+use crate::hash;
+use crate::text;
 use crate::tr;
 
-fn hex_re() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"^[0-9a-f]{4}$").expect("regex válida"))
+fn is_hex4(value: &str) -> bool {
+    value.len() == 4
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn filename_re() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"^[0-9]{2}-[A-Za-z0-9._+-]+\.rules$").expect("regex válida"))
+fn is_valid_rule_filename(filename: &str) -> bool {
+    let bytes = filename.as_bytes();
+    if bytes.len() < 10 || !bytes.ends_with(b".rules") {
+        return false;
+    }
+    if !bytes[0].is_ascii_digit()
+        || !bytes[1].is_ascii_digit()
+        || bytes[2] != b'-'
+    {
+        return false;
+    }
+    let middle = &bytes[3..bytes.len() - 6];
+    !middle.is_empty()
+        && middle.iter().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-')
+        })
 }
 
 /// La única acción es habilitar el dispositivo.
@@ -66,7 +79,7 @@ pub fn validate_rule_filename(filename: &str) -> Result<(), String> {
             "filename" => filename
         ));
     }
-    if !filename_re().is_match(filename) {
+    if !is_valid_rule_filename(filename) {
         return Err(tr!(
             "El nombre de regla debe tener la forma 10-nombre.rules: {filename!r}",
             "filename" => filename
@@ -77,13 +90,7 @@ pub fn validate_rule_filename(filename: &str) -> Result<(), String> {
 
 /// Convierte un nombre de dispositivo en un fragmento de archivo seguro.
 pub fn slugify(text: &str, max_length: usize) -> String {
-    let normalized: String = text
-        .nfd()
-        .filter(|character| {
-            use unicode_normalization::char::is_combining_mark;
-            !is_combining_mark(*character)
-        })
-        .collect();
+    let normalized = text::strip_marks(text);
     let mut slug = String::with_capacity(normalized.len());
     let mut pending_dash = false;
     for character in normalized.to_lowercase().chars() {
@@ -115,21 +122,12 @@ pub fn rule_filename(device: &Joystick, _action: RuleAction) -> String {
     let hardware = if !device.vendor_id.is_empty() && !device.product_id.is_empty() {
         format!("{}-{}", device.vendor_id, device.product_id)
     } else {
-        let digest = Sha1::digest(device.key.as_bytes());
-        hex(&digest)[..8].to_string()
+        hash::hex(&hash::sha1(device.key.as_bytes()))[..8].to_string()
     };
     format!(
         "10-udev-rule-generator-gamepad-{hardware}-{}.rules",
         slugify(&device.display_name(), 42)
     )
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
 }
 
 pub fn rule_title(device: &Joystick, _action: RuleAction) -> String {
@@ -156,7 +154,7 @@ fn comment_value(value: &str) -> String {
 
 fn require_ids(device: &Joystick) -> Result<(), String> {
     for (label, value) in [("VID", &device.vendor_id), ("PID", &device.product_id)] {
-        if !value.is_empty() && !hex_re().is_match(value) {
+        if !value.is_empty() && !is_hex4(value) {
             return Err(tr!(
                 "El {label} detectado no es hexadecimal: {value!r}",
                 "label" => label,

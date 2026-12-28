@@ -23,7 +23,7 @@ Python se retiró; quedan `build.py` y `agent_tools/` (tests, goldens y tools).
 
 ## Verificación
 
-- `cargo test --workspace` — 63 tests (57 core + 6 GUI).
+- `cargo test --workspace` — 83 tests (69 core + 14 GUI).
 - `cargo clippy --workspace --all-targets -- -D warnings`.
 - `cargo fmt --all -- --check`.
 - `agent_tools/tests/` conserva la suite original como referencia.

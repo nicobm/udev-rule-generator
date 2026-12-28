@@ -3,11 +3,11 @@
 //! Port de `core/presets.py`. La aplicación no accede a la red: el usuario
 //! elige el archivo local del paquete desde la GUI.
 
-use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
-use regex::Regex;
-
+use crate::archive;
+use crate::ordered::OrderedMap;
+use crate::patterns;
 use crate::rules::validate_rule_filename;
 use crate::tr;
 use crate::{FileMap, GAME_DEVICES_URL, JOYSTICK_BLACKLIST_URL, STEAM_DEVICES_URL};
@@ -30,19 +30,6 @@ const ALLOWED_RUN_LINES: &[&str] = &[
     r#"ACTION!="remove", KERNEL=="input*", ATTRS{name}=="Lic Pro Controller", RUN{program}+="/bin/sh -c 'udevadm test-builtin uaccess /sys/%p/../../hidraw/hidraw*'""#,
 ];
 
-fn executable_rule_key() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| {
-        Regex::new(r"(?:^|,\s*)(?:RUN(?:\{[^}]*\})?|PROGRAM|IMPORT(?:\{[^}]*\})?)\s*\+?=")
-            .expect("regex válida")
-    })
-}
-
-fn priority_prefix() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"^\d+-").expect("regex válida"))
-}
-
 /// Rechaza reglas que pueden ejecutar comandos inesperados a través de udev.
 pub fn validate_rule_text(text: &str, filename: &str) -> Result<String, String> {
     if text.contains('\0') {
@@ -60,7 +47,7 @@ pub fn validate_rule_text(text: &str, filename: &str) -> Result<String, String> 
         if ALLOWED_RUN_LINES.contains(&stripped) {
             continue;
         }
-        if executable_rule_key().is_match(stripped) {
+        if patterns::has_executable_directive(stripped) {
             return Err(tr!(
                 "La regla {filename!r} contiene una directiva ejecutable no permitida en la línea {line}.",
                 "filename" => filename,
@@ -324,44 +311,23 @@ fn is_zip(data: &[u8]) -> bool {
 
 fn archive_entry_names(data: &[u8]) -> Vec<String> {
     if is_zip(data) {
-        let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(data)) else {
+        let Ok(entries) = archive::read_zip(data) else {
             return Vec::new();
         };
-        let mut names = Vec::new();
-        for index in 0..archive.len() {
-            match archive.by_index(index) {
-                Ok(entry) => {
-                    if !entry.is_dir() {
-                        names.push(entry.name().to_string());
-                    }
-                }
-                Err(_) => return Vec::new(),
-            }
-        }
-        return names;
+        return entries
+            .into_iter()
+            .filter(|entry| !entry.is_dir)
+            .map(|entry| entry.name)
+            .collect();
     }
-    let mut names = Vec::new();
-    let cursor = Cursor::new(data);
-    let reader: Box<dyn Read> = if data.starts_with(&[0x1f, 0x8b]) {
-        Box::new(flate2::read::GzDecoder::new(cursor))
-    } else {
-        Box::new(cursor)
-    };
-    let mut tar_archive = tar::Archive::new(reader);
-    let Ok(mut archive) = tar_archive.entries() else {
+    let Ok(entries) = archive::read_tar_auto(data) else {
         return Vec::new();
     };
-    for entry in archive.by_ref() {
-        let Ok(entry) = entry else {
-            return Vec::new();
-        };
-        if entry.header().entry_type().is_file()
-            && let Ok(path) = entry.path()
-        {
-            names.push(path.to_string_lossy().into_owned());
-        }
-    }
-    names
+    entries
+        .into_iter()
+        .filter(|entry| entry.is_file)
+        .map(|entry| entry.name)
+        .collect()
 }
 
 /// Indica si el contenido del archivo corresponde al paquete.
@@ -404,7 +370,7 @@ pub fn target_rule_name(preset: &Preset, source: &str) -> Result<String, String>
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    basename = priority_prefix().replace(&basename, "").into_owned();
+    basename = patterns::strip_priority_prefix(&basename).to_string();
     if !basename.ends_with(".rules") {
         basename.push_str(".rules");
     }
@@ -454,20 +420,20 @@ fn archive_error(preset: &Preset) -> String {
 }
 
 struct Candidates {
-    files: indexmap::IndexMap<String, Vec<(usize, String, String)>>,
+    files: OrderedMap<String, Vec<(usize, String, String)>>,
     skipped: Vec<(String, String)>,
 }
 
 fn discover_candidates(data: &[u8], preset: &Preset) -> Result<Candidates, String> {
-    let mut candidates: indexmap::IndexMap<String, Vec<(usize, String, String)>> =
-        indexmap::IndexMap::new();
+    let mut candidates: OrderedMap<String, Vec<(usize, String, String)>> =
+        OrderedMap::new();
     let mut skipped: Vec<(String, String)> = Vec::new();
     let mut entries = 0usize;
 
     let consider = |filename: &str,
                     size: usize,
                     raw: Option<&[u8]>,
-                    candidates: &mut indexmap::IndexMap<String, Vec<(usize, String, String)>>,
+                    candidates: &mut OrderedMap<String, Vec<(usize, String, String)>>,
                     skipped: &mut Vec<(String, String)>,
                     entries: &mut usize| {
         *entries += 1;
@@ -514,22 +480,16 @@ fn discover_candidates(data: &[u8], preset: &Preset) -> Result<Candidates, Strin
     };
 
     if is_zip(data) {
-        let mut archive =
-            zip::ZipArchive::new(Cursor::new(data)).map_err(|_| archive_error(preset))?;
-        let mut names = Vec::new();
-        for index in 0..archive.len() {
-            let Ok(entry) = archive.by_index(index) else {
-                continue;
-            };
-            if entry.is_dir() || !is_rule_name(entry.name()) {
+        let archive_entries =
+            archive::read_zip(data).map_err(|_| archive_error(preset))?;
+        for entry in archive_entries {
+            if entry.is_dir || !is_rule_name(&entry.name) {
                 continue;
             }
-            names.push((index, entry.name().to_string(), entry.size() as usize));
-        }
-        for (index, name, size) in names {
+            let size = entry.size();
             if size > MAX_RULE_BYTES {
                 consider(
-                    &name,
+                    &entry.name,
                     size,
                     None,
                     &mut candidates,
@@ -538,55 +498,25 @@ fn discover_candidates(data: &[u8], preset: &Preset) -> Result<Candidates, Strin
                 );
                 continue;
             }
-            let mut raw = Vec::new();
-            let Ok(mut entry) = archive.by_index(index) else {
-                skipped.push((name, "no se pudo leer el archivo".to_string()));
-                continue;
-            };
-            if entry.read_to_end(&mut raw).is_err() {
-                skipped.push((name, "no se pudo leer el archivo".to_string()));
-                continue;
-            }
             consider(
-                &name,
-                raw.len(),
-                Some(&raw),
+                &entry.name,
+                size,
+                Some(&entry.data),
                 &mut candidates,
                 &mut skipped,
                 &mut entries,
             );
         }
     } else {
-        let cursor = Cursor::new(data);
-        let reader: Box<dyn Read> = if data.starts_with(&[0x1f, 0x8b]) {
-            Box::new(flate2::read::GzDecoder::new(cursor))
-        } else {
-            Box::new(cursor)
-        };
-        let mut tar_archive = tar::Archive::new(reader);
-        let mut archive = tar_archive.entries().map_err(|_| archive_error(preset))?;
+        let archive_entries =
+            archive::read_tar_auto(data).map_err(|_| archive_error(preset))?;
         let mut items: Vec<(String, usize, Vec<u8>)> = Vec::new();
-        for entry in archive.by_ref() {
-            let Ok(mut entry) = entry else {
-                continue;
-            };
-            if !entry.header().entry_type().is_file() {
+        for entry in archive_entries {
+            if !entry.is_file || !is_rule_name(&entry.name) {
                 continue;
             }
-            let Ok(path) = entry.path() else {
-                continue;
-            };
-            let name = path.to_string_lossy().into_owned();
-            if !is_rule_name(&name) {
-                continue;
-            }
-            let size = entry.header().size().unwrap_or(0) as usize;
-            let mut raw = Vec::new();
-            if size <= MAX_RULE_BYTES && entry.read_to_end(&mut raw).is_err() {
-                skipped.push((name, "no se pudo leer el archivo".to_string()));
-                continue;
-            }
-            items.push((name, size, raw));
+            let size = entry.data.len();
+            items.push((entry.name, size, entry.data));
         }
         for (name, size, raw) in items {
             let slice = if size > MAX_RULE_BYTES {
@@ -740,17 +670,10 @@ mod tests {
 
     #[test]
     fn discovers_rules_in_zip() {
-        let mut buffer = Vec::new();
-        {
-            let mut writer = zip::ZipWriter::new(Cursor::new(&mut buffer));
-            let options = zip::write::SimpleFileOptions::default();
-            writer
-                .start_file("repo/71-steam-input.rules", options)
-                .unwrap();
-            std::io::Write::write_all(&mut writer, b"ACTION!=\"remove\", TAG+=\"uaccess\"\n")
-                .unwrap();
-            writer.finish().unwrap();
-        }
+        let buffer = archive::create_stored_zip(&[(
+            "repo/71-steam-input.rules",
+            b"ACTION!=\"remove\", TAG+=\"uaccess\"\n",
+        )]);
         let preset = &steam_preset()[0];
         assert!(archive_matches_preset(&buffer, preset));
         let discovery = discover_archive(&buffer, preset).unwrap();

@@ -4,9 +4,8 @@
 
 use std::path::Path;
 
-use serde_json::{Map, Value};
-
 use crate::host::Host;
+use crate::json::{Map, Value};
 use crate::RULES_DIR;
 
 /// Una regla instalada en `/etc/udev/rules.d`.
@@ -24,7 +23,7 @@ impl InstalledRule {
         format!("{RULES_DIR}/{}", self.filename)
     }
 
-    pub fn to_dict(&self) -> Map<String, Value> {
+    pub fn to_dict(&self) -> Map {
         let mut map = Map::new();
         map.insert("filename".into(), Value::String(self.filename.clone()));
         map.insert("path".into(), Value::String(self.path()));

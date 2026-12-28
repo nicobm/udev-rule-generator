@@ -7,24 +7,31 @@
 
 #![forbid(unsafe_code)]
 
+pub mod archive;
 pub mod backup;
 pub mod devices;
 pub mod external;
+pub mod hash;
 pub mod host;
 pub mod i18n;
+pub mod json;
 pub mod installed;
 pub mod known;
 pub mod monitor;
+pub mod ordered;
+pub mod patterns;
 pub mod power;
 pub mod presets;
 pub mod privileged;
 pub mod pycompat;
 pub mod rules;
 pub mod steam;
+pub mod test_support;
 pub mod uinput;
+pub mod text;
 pub mod userconfig;
 
-use indexmap::IndexMap;
+use ordered::OrderedMap;
 
 pub const __VERSION: &str = "1.19.0";
 
@@ -48,10 +55,10 @@ pub fn version_string() -> String {
 }
 
 /// Mapa ordenado nombre de archivo -> contenido, como el `dict` de Python.
-pub type FileMap = IndexMap<String, String>;
+pub type FileMap = OrderedMap<String, String>;
 
 /// Mapa ordenado string -> string.
-pub type StringMap = IndexMap<String, String>;
+pub type StringMap = OrderedMap<String, String>;
 
 #[cfg(test)]
 mod tests {

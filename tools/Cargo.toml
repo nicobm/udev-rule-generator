@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-serde_json = { workspace = true }
+udev-rule-generator-core = { workspace = true }
 
 [[bin]]
 name = "gen-i18n"

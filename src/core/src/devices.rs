@@ -8,10 +8,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
-use regex::Regex;
-use serde_json::{json, Map, Value};
-
 use crate::host::{Host, HostError};
+use crate::json::{Map, Value};
+use crate::ordered::OrderedMap;
 use crate::power::{scan_usb_power, UsbPowerDevice};
 use crate::tr;
 use crate::{FileMap, StringMap};
@@ -146,23 +145,23 @@ impl Joystick {
         bits.join(" · ")
     }
 
-    pub fn to_dict(&self) -> Map<String, Value> {
+    pub fn to_dict(&self) -> Map {
         let mut map = Map::new();
-        map.insert("name".into(), json!(self.display_name()));
-        map.insert("vendor".into(), json!(self.vendor));
-        map.insert("model".into(), json!(self.model));
-        map.insert("vendor_id".into(), json!(self.vendor_id));
-        map.insert("product_id".into(), json!(self.product_id));
-        map.insert("identifier".into(), json!(self.identifier()));
-        map.insert("serial".into(), json!(self.serial));
-        map.insert("bus".into(), json!(self.bus));
-        map.insert("bus_label".into(), json!(self.bus_label()));
-        map.insert("devpaths".into(), json!(self.devpaths));
-        map.insert("event_devices".into(), json!(self.event_devices));
-        map.insert("js_devices".into(), json!(self.js_devices));
-        map.insert("input_names".into(), json!(self.input_names));
-        map.insert("is_usb".into(), json!(self.is_usb()));
-        map.insert("is_bluetooth".into(), json!(self.is_bluetooth()));
+        map.insert("name".into(), Value::from(self.display_name()));
+        map.insert("vendor".into(), Value::from(self.vendor.clone()));
+        map.insert("model".into(), Value::from(self.model.clone()));
+        map.insert("vendor_id".into(), Value::from(self.vendor_id.clone()));
+        map.insert("product_id".into(), Value::from(self.product_id.clone()));
+        map.insert("identifier".into(), Value::from(self.identifier()));
+        map.insert("serial".into(), Value::from(self.serial.clone()));
+        map.insert("bus".into(), Value::from(self.bus.clone()));
+        map.insert("bus_label".into(), Value::from(self.bus_label()));
+        map.insert("devpaths".into(), Value::from(self.devpaths.clone()));
+        map.insert("event_devices".into(), Value::from(self.event_devices.clone()));
+        map.insert("js_devices".into(), Value::from(self.js_devices.clone()));
+        map.insert("input_names".into(), Value::from(self.input_names.clone()));
+        map.insert("is_usb".into(), Value::from(self.is_usb()));
+        map.insert("is_bluetooth".into(), Value::from(self.is_bluetooth()));
         map
     }
 }
@@ -181,13 +180,67 @@ pub struct ProcInput {
 
 /// Decodifica valores como `Microsoft\x20Xbox` que exporta udev.
 pub fn decode_udev_encoding(value: &str) -> String {
-    let regex = Regex::new(r"\\x([0-9a-fA-F]{2})").expect("regex válida");
-    regex
-        .replace_all(value, |captures: &regex::Captures<'_>| {
-            let code = u32::from_str_radix(&captures[1], 16).unwrap_or(0xfffd);
-            char::from_u32(code).unwrap_or('\u{fffd}').to_string()
-        })
-        .into_owned()
+    let bytes = value.as_bytes();
+    let mut out = String::with_capacity(value.len());
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b'\\'
+            && bytes.get(index + 1) == Some(&b'x')
+            && index + 3 < bytes.len()
+            && let (Some(high), Some(low)) = (
+                hex_value(bytes[index + 2]),
+                hex_value(bytes[index + 3]),
+            )
+        {
+            let code = u32::from(high) * 16 + u32::from(low);
+            out.push(char::from_u32(code).unwrap_or('\u{fffd}'));
+            index += 4;
+            continue;
+        }
+        let character = value[index..].chars().next().expect("índice en carácter");
+        out.push(character);
+        index += character.len_utf8();
+    }
+    out
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn split_blocks(text: &str) -> Vec<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let mut blocks = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    for line in trimmed.lines() {
+        if line.trim().is_empty() {
+            if !current.is_empty() {
+                blocks.push(current.join("\n"));
+                current.clear();
+            }
+        } else {
+            current.push(line);
+        }
+    }
+    if !current.is_empty() {
+        blocks.push(current.join("\n"));
+    }
+    blocks
+}
+
+fn is_lower_hex4(value: &str) -> bool {
+    value.len() == 4
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 pub fn unquote_proc_value(value: &str) -> String {
@@ -251,8 +304,8 @@ pub fn parse_export_db(text: &str) -> Vec<(String, StringMap)> {
     if trimmed.is_empty() {
         return records;
     }
-    let block_regex = Regex::new(r"\n\s*\n").expect("regex válida");
-    for block in block_regex.split(trimmed) {
+    for block in split_blocks(trimmed) {
+        let block = block.as_str();
         let mut properties = StringMap::new();
         let mut devpath = String::new();
         for line in block.lines() {
@@ -282,6 +335,35 @@ pub fn parse_udev_properties(text: &str) -> StringMap {
     properties
 }
 
+fn proc_vendor_product(line: &str) -> Option<(String, String)> {
+    let mut search = 0usize;
+    while let Some(relative) = line[search..].find("Vendor=") {
+        let vendor_start = search + relative + "Vendor=".len();
+        if let Some(vendor) = line.get(vendor_start..vendor_start + 4)
+            && vendor.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            let mut product_search = vendor_start + 4;
+            while let Some(relative) = line[product_search..].find("Product=") {
+                let product_start = product_search + relative + "Product=".len();
+                if let Some(product) = line.get(product_start..product_start + 4)
+                    && product.bytes().all(|byte| byte.is_ascii_hexdigit())
+                {
+                    return Some((vendor.to_lowercase(), product.to_lowercase()));
+                }
+                product_search = product_start;
+                if product_search >= line.len() {
+                    break;
+                }
+            }
+        }
+        search = vendor_start;
+        if search >= line.len() {
+            break;
+        }
+    }
+    None
+}
+
 /// Convierte `/proc/bus/input/devices` en una lista de dispositivos.
 pub fn parse_proc_blocks(text: &str) -> Vec<ProcInput> {
     let mut blocks = Vec::new();
@@ -289,10 +371,8 @@ pub fn parse_proc_blocks(text: &str) -> Vec<ProcInput> {
     if trimmed.is_empty() {
         return blocks;
     }
-    let block_regex = Regex::new(r"\n\s*\n").expect("regex válida");
-    let ids_regex =
-        Regex::new(r"Vendor=([0-9a-fA-F]{4}).*?Product=([0-9a-fA-F]{4})").expect("regex válida");
-    for block in block_regex.split(trimmed) {
+    for block in split_blocks(trimmed) {
+        let block = block.as_str();
         let mut name = String::new();
         let mut phys = String::new();
         let mut sysfs = String::new();
@@ -312,10 +392,10 @@ pub fn parse_proc_blocks(text: &str) -> Vec<ProcInput> {
             } else if let Some(value) = line.strip_prefix("H: Handlers=") {
                 handlers = value.split_whitespace().map(str::to_string).collect();
             } else if line.starts_with("I: Bus=")
-                && let Some(captures) = ids_regex.captures(line)
+                && let Some((vendor, product)) = proc_vendor_product(line)
             {
-                vendor_id = captures[1].to_lowercase();
-                product_id = captures[2].to_lowercase();
+                vendor_id = vendor;
+                product_id = product;
             }
         }
         if !name.is_empty() {
@@ -438,8 +518,7 @@ fn group_key(properties: &StringMap, devpath: &str) -> String {
     } else {
         properties.get("DEVPATH").cloned().unwrap_or_default()
     };
-    let suffix = Regex::new(r"/(?:event|js)\d+$").expect("regex válida");
-    let mut parent = suffix.replace(&path, "").into_owned();
+    let mut parent = strip_event_js_suffix(&path);
     if parent.is_empty() {
         parent = properties
             .get("ID_PATH")
@@ -455,6 +534,22 @@ fn group_key(properties: &StringMap, devpath: &str) -> String {
     } else {
         format!("{serial}|{parent}")
     }
+}
+
+fn strip_event_js_suffix(path: &str) -> String {
+    let Some((parent, base)) = path.rsplit_once('/') else {
+        return path.to_string();
+    };
+    let suffix = base
+        .strip_prefix("event")
+        .or_else(|| base.strip_prefix("js"));
+    if let Some(rest) = suffix
+        && !rest.is_empty()
+        && rest.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return parent.to_string();
+    }
+    path.to_string()
 }
 
 fn proc_names_for_handlers(
@@ -481,7 +576,6 @@ fn names_from_attribute_walk(
     event_devices: impl IntoIterator<Item = String>,
 ) -> HashMap<String, String> {
     let mut names = HashMap::new();
-    let name_regex = Regex::new(r#"ATTRS\{name\}=="(.*)""#).expect("regex válida");
     for device in event_devices {
         let argv = vec![
             "udevadm".to_string(),
@@ -497,16 +591,19 @@ fn names_from_attribute_walk(
             continue;
         }
         for line in result.stdout.lines() {
-            if let Some(captures) = name_regex.captures(line) {
-                let name = captures[1].replace("\\\"", "\"").replace("\\\\", "\\");
-                if !name.is_empty() {
-                    let base = Path::new(&device)
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    names.insert(base, name);
+            if let Some(start) = line.find("ATTRS{name}==\"") {
+                let rest = &line[start + "ATTRS{name}==\"".len()..];
+                if let Some(end) = rest.rfind('"') {
+                    let name = rest[..end].replace("\\\"", "\"").replace("\\\\", "\\");
+                    if !name.is_empty() {
+                        let base = Path::new(&device)
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        names.insert(base, name);
+                    }
+                    break;
                 }
-                break;
             }
         }
     }
@@ -605,7 +702,7 @@ fn build_joystick(
 
 /// Extrae los joysticks de la salida de `udevadm info --export-db`.
 pub fn joysticks_from_export_db(text: &str, host: &Host) -> Vec<Joystick> {
-    let mut groups: indexmap::IndexMap<String, Group> = indexmap::IndexMap::new();
+    let mut groups: OrderedMap<String, Group> = OrderedMap::new();
     for (devpath, properties) in parse_export_db(text) {
         if !is_joystick(&properties) {
             continue;
@@ -853,7 +950,6 @@ pub struct Detection {
 pub fn hid_devices_from_export_db(text: &str) -> Vec<HidDevice> {
     let mut devices = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    let hex_regex = Regex::new(r"^[0-9a-f]{4}$").expect("regex válida");
     for (devpath, properties) in parse_export_db(text) {
         if properties
             .get("SUBSYSTEM")
@@ -883,7 +979,7 @@ pub fn hid_devices_from_export_db(text: &str) -> Vec<HidDevice> {
         } else {
             product_raw.as_str()
         };
-        if !hex_regex.is_match(vendor_id) || !hex_regex.is_match(product_id) {
+        if !is_lower_hex4(vendor_id) || !is_lower_hex4(product_id) {
             continue;
         }
         let sysname = Path::new(&devpath)

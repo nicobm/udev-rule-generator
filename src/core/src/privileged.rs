@@ -5,10 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use regex::Regex;
-
 use crate::devices::Joystick;
 use crate::host::Host;
+use crate::patterns;
 use crate::rules::validate_rule_filename;
 use crate::tr;
 use crate::userconfig::device_identity;
@@ -17,33 +16,6 @@ use crate::{FileMap, RULES_DIR};
 const POLKIT_CANCELLED: i32 = 126;
 const POLKIT_NOT_AUTHORIZED: i32 = 127;
 const POLKIT_ERROR: i32 = 125;
-
-fn hex4() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"^[0-9a-f]{4}$").expect("regex válida"))
-}
-
-fn driver_name() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"^[A-Za-z0-9_-]+$").expect("regex válida"))
-}
-
-fn usb_interface() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"^[0-9]+-[0-9.]+:[0-9]+\.[0-9]+$").expect("regex válida"))
-}
-
-fn usb_interface_in_path() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| {
-        Regex::new(r"(?:^|/)([0-9]+-[0-9.]+:[0-9]+\.[0-9]+)(?:/|$)").expect("regex válida")
-    })
-}
-
-fn js_node() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"^js([0-9]+)$").expect("regex válida"))
-}
 
 /// Reasocia una interfaz USB para que el kernel reasigne su jsX.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,13 +26,13 @@ pub struct UsbRebind {
 
 impl UsbRebind {
     pub fn validate(&self) -> Result<(), String> {
-        if !driver_name().is_match(&self.driver) {
+        if !patterns::is_driver_name(&self.driver) {
             return Err(tr!(
                 "Driver USB no válido: {value!r}",
                 "value" => self.driver.as_str()
             ));
         }
-        if !usb_interface().is_match(&self.interface) {
+        if !patterns::is_usb_interface(&self.interface) {
             return Err(tr!(
                 "Interfaz USB no válida: {value!r}",
                 "value" => self.interface.as_str()
@@ -97,9 +69,7 @@ fn js_index(device: &Joystick) -> Option<usize> {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if let Some(captures) = js_node().captures(&base)
-            && let Ok(index) = captures[1].parse::<usize>()
-        {
+        if let Some(index) = patterns::js_node_number(&base) {
             indices.push(index);
         }
     }
@@ -137,8 +107,8 @@ pub fn usb_rebinds_for_compaction(
         }
         let mut interface = String::new();
         for path in &device.devpaths {
-            if let Some(captures) = usb_interface_in_path().captures(path) {
-                interface = captures[1].to_string();
+            if let Some(found) = patterns::usb_interface_from_path(path) {
+                interface = found;
                 break;
             }
         }
@@ -161,19 +131,19 @@ pub struct HidBindingChange {
 
 impl HidBindingChange {
     pub fn validate(&self) -> Result<(), String> {
-        if !hex4().is_match(&self.vendor_id) {
+        if !patterns::is_lower_hex4(&self.vendor_id) {
             return Err(tr!(
                 "VID no válido: {value!r}",
                 "value" => self.vendor_id.as_str()
             ));
         }
-        if !hex4().is_match(&self.product_id) {
+        if !patterns::is_lower_hex4(&self.product_id) {
             return Err(tr!(
                 "PID no válido: {value!r}",
                 "value" => self.product_id.as_str()
             ));
         }
-        if !self.driver.is_empty() && !driver_name().is_match(&self.driver) {
+        if !self.driver.is_empty() && !patterns::is_driver_name(&self.driver) {
             return Err(tr!(
                 "Driver HID no válido: {value!r}",
                 "value" => self.driver.as_str()
@@ -217,7 +187,7 @@ fn apply_hid_bindings(changes: &[HidBindingChange]) -> Result<(), String> {
                 } else {
                     change.driver.clone()
                 };
-                if !driver_name().is_match(&driver) {
+                if !patterns::is_driver_name(&driver) {
                     return Err(tr!(
                         "Driver HID no válido: {value!r}",
                         "value" => driver.clone()
@@ -1085,7 +1055,7 @@ mod tests {
 
     #[test]
     fn helper_installs_and_removes_rules() {
-        let directory = tempfile::tempdir().expect("tempdir");
+        let directory = crate::test_support::tempdir().expect("tempdir");
         let rules = directory.path().join("rules");
         let source = directory.path().join("source.rules");
         std::fs::write(&source, "ACTION!=\"remove\"\n").expect("fuente");
@@ -1113,7 +1083,7 @@ mod tests {
 
     #[test]
     fn helper_rejects_invalid_names() {
-        let directory = tempfile::tempdir().expect("tempdir");
+        let directory = crate::test_support::tempdir().expect("tempdir");
         let rules = directory.path().join("rules");
         let args = vec![
             rules.to_string_lossy().into_owned(),
@@ -1126,7 +1096,7 @@ mod tests {
 
     #[test]
     fn helper_rejects_unknown_actions() {
-        let directory = tempfile::tempdir().expect("tempdir");
+        let directory = crate::test_support::tempdir().expect("tempdir");
         let rules = directory.path().join("rules");
         let args = vec![
             rules.to_string_lossy().into_owned(),

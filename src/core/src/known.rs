@@ -7,13 +7,11 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use indexmap::IndexMap;
-use regex::Regex;
-use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
-
 use crate::devices::Joystick;
+use crate::hash::sha256_hex;
 use crate::installed::InstalledRule;
+use crate::json::{self, Map, Value};
+use crate::ordered::OrderedMap;
 use crate::power::usb_sysname_from_devpaths;
 use crate::pycompat::{now_iso, py_str, py_truthy};
 use crate::rules::{build_rule, RuleAction, RuleSpec};
@@ -25,12 +23,7 @@ pub fn default_path() -> PathBuf {
 }
 
 fn sha256(content: &str) -> String {
-    let digest = Sha256::digest(content.as_bytes());
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
+    sha256_hex(content.as_bytes())
 }
 
 /// Detecta reglas antiguas de ignorar que ya no se admiten.
@@ -52,20 +45,128 @@ fn strip_transient_comments(content: &str) -> String {
     format!("{}\n", lines.join("\n").trim_end())
 }
 
-fn first(content: &str, pattern: &str) -> String {
-    let Ok(regex) = Regex::new(&format!("(?m){pattern}")) else {
-        return String::new();
-    };
-    regex
-        .captures(content)
-        .and_then(|captures| captures.get(1))
-        .map(|value| value.as_str().trim().to_string())
-        .unwrap_or_default()
+fn is_hex4_bytes(bytes: &[u8]) -> bool {
+    bytes.len() == 4 && bytes.iter().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn next_attr_index(content: &str, start: usize, attrs: &str, attr: &str) -> Option<usize> {
+    let attrs_index = content[start..].find(attrs).map(|index| start + index);
+    let attr_index = content[start..].find(attr).map(|index| start + index);
+    match (attrs_index, attr_index) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(index), None) | (None, Some(index)) => Some(index),
+        (None, None) => None,
+    }
+}
+
+fn find_attr_hex(content: &str, name: &str) -> String {
+    let attrs = format!("ATTRS{{{name}}}==\"");
+    let attr = format!("ATTR{{{name}}}==\"");
+    let mut search = 0usize;
+    while let Some(index) = next_attr_index(content, search, &attrs, &attr) {
+        let prefix_len = if content[index..].starts_with(&attrs) {
+            attrs.len()
+        } else {
+            attr.len()
+        };
+        let start = index + prefix_len;
+        let value = content.get(start..start + 4).unwrap_or("");
+        if is_hex4_bytes(value.as_bytes()) && content.as_bytes().get(start + 4) == Some(&b'"') {
+            return value.to_string();
+        }
+        search = index + 1;
+        if search >= content.len() {
+            break;
+        }
+    }
+    String::new()
+}
+
+fn find_attr_name(content: &str) -> String {
+    let attrs = "ATTRS{name}==\"";
+    let attr = "ATTR{name}==\"";
+    let mut search = 0usize;
+    while let Some(index) = next_attr_index(content, search, attrs, attr) {
+        let prefix_len = if content[index..].starts_with(attrs) {
+            attrs.len()
+        } else {
+            attr.len()
+        };
+        let rest = &content[index + prefix_len..];
+        if let Some(end) = rest.find('"') {
+            return rest[..end].trim().to_string();
+        }
+        search = index + 1;
+        if search >= content.len() {
+            break;
+        }
+    }
+    String::new()
+}
+
+fn find_header_value(content: &str, prefixes: &[&str]) -> String {
+    for line in content.lines() {
+        for prefix in prefixes {
+            if let Some(value) = line.strip_prefix(prefix) {
+                return value.trim().to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn find_kernel_ids(content: &str) -> Option<(String, String)> {
+    let marker = "KERNELS==\"*";
+    let mut offset = 0usize;
+    while offset < content.len() {
+        let Some(relative) = content[offset..].find(marker) else {
+            break;
+        };
+        let start = offset + relative + marker.len();
+        if let Some(candidate) = content.get(start..start + 9) {
+            let bytes = candidate.as_bytes();
+            if is_hex4_bytes(&bytes[0..4])
+                && bytes[4] == b':'
+                && is_hex4_bytes(&bytes[5..9])
+                && content.get(start + 9..start + 11) == Some("*\"")
+            {
+                return Some((candidate[0..4].to_string(), candidate[5..9].to_string()));
+            }
+        }
+        offset += relative + marker.len();
+        if offset >= content.len() {
+            break;
+        }
+    }
+    None
+}
+
+fn find_header_bus_ids(content: &str) -> Option<(String, String)> {
+    for line in content.lines() {
+        let Some(rest) = line.strip_prefix("# Bus: ") else {
+            continue;
+        };
+        let mut search_end = rest.len();
+        while let Some(position) = rest[..search_end].rfind("ID: ") {
+            let start = position + "ID: ".len();
+            if let Some(candidate) = rest.get(start..start + 9) {
+                let bytes = candidate.as_bytes();
+                if is_hex4_bytes(&bytes[0..4]) && bytes[4] == b':' && is_hex4_bytes(&bytes[5..9]) {
+                    return Some((candidate[0..4].to_string(), candidate[5..9].to_string()));
+                }
+            }
+            if position == 0 {
+                break;
+            }
+            search_end = position;
+        }
+    }
+    None
 }
 
 /// Busca el registro existente que corresponde al mismo hardware.
 fn hardware_match(
-    records: &IndexMap<String, KnownDevice>,
+    records: &OrderedMap<String, KnownDevice>,
     candidate: &KnownDevice,
 ) -> Option<String> {
     let vendor = candidate.vendor_id.trim().to_lowercase();
@@ -233,7 +334,7 @@ impl KnownDevice {
         }
     }
 
-    pub fn to_dict(&self) -> Map<String, Value> {
+    pub fn to_dict(&self) -> Map {
         let mut map = Map::new();
         for (key, value) in [
             ("id", &self.id),
@@ -275,7 +376,7 @@ impl KnownDevice {
         map
     }
 
-    pub fn from_dict(data: &Map<String, Value>) -> KnownDevice {
+    pub fn from_dict(data: &Map) -> KnownDevice {
         let text = |key: &str, default: &str| -> String {
             match data.get(key) {
                 Some(value) => py_str(value),
@@ -385,43 +486,31 @@ impl KnownDevice {
 
     pub fn from_installed(rule: &InstalledRule) -> KnownDevice {
         let content = strip_transient_comments(&rule.content);
-        let mut vendor_id = first(
-            &content,
-            r#"(?:ATTRS|ATTR)\{idVendor\}==\"([0-9a-fA-F]{4})\""#,
-        )
-        .to_lowercase();
-        let mut product_id = first(
-            &content,
-            r#"(?:ATTRS|ATTR)\{idProduct\}==\"([0-9a-fA-F]{4})\""#,
-        )
-        .to_lowercase();
-        let kernel_regex = Regex::new(r#"KERNELS=="\*([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\*""#)
-            .expect("regex válida");
-        let kernel_ids = kernel_regex.captures(&content);
+        let mut vendor_id = find_attr_hex(&content, "idVendor").to_lowercase();
+        let mut product_id = find_attr_hex(&content, "idProduct").to_lowercase();
+        let kernel_ids = find_kernel_ids(&content);
         if (vendor_id.is_empty() || product_id.is_empty())
-            && let Some(captures) = &kernel_ids
+            && let Some((vendor, product)) = &kernel_ids
         {
             if vendor_id.is_empty() {
-                vendor_id = captures[1].to_lowercase();
+                vendor_id = vendor.to_lowercase();
             }
             if product_id.is_empty() {
-                product_id = captures[2].to_lowercase();
+                product_id = product.to_lowercase();
             }
         }
-        if vendor_id.is_empty() || product_id.is_empty() {
-            let header_regex = Regex::new(r"(?m)^# Bus: .*ID: ([0-9a-fA-F]{4}):([0-9a-fA-F]{4})")
-                .expect("regex válida");
-            if let Some(captures) = header_regex.captures(&content) {
-                if vendor_id.is_empty() {
-                    vendor_id = captures[1].to_lowercase();
-                }
-                if product_id.is_empty() {
-                    product_id = captures[2].to_lowercase();
-                }
+        if (vendor_id.is_empty() || product_id.is_empty())
+            && let Some((vendor, product)) = find_header_bus_ids(&content)
+        {
+            if vendor_id.is_empty() {
+                vendor_id = vendor.to_lowercase();
+            }
+            if product_id.is_empty() {
+                product_id = product.to_lowercase();
             }
         }
-        let input_name = first(&content, r#"(?:ATTRS|ATTR)\{name\}=="([^"]*)""#);
-        let header_name = first(&content, r"^# (?:Dispositivo|Device): (.+)$");
+        let input_name = find_attr_name(&content);
+        let header_name = find_header_value(&content, &["# Dispositivo: ", "# Device: "]);
         let name = if !input_name.is_empty() {
             input_name.clone()
         } else if !header_name.is_empty() {
@@ -429,7 +518,7 @@ impl KnownDevice {
         } else {
             rule.title.clone()
         };
-        let bus_text = first(&content, r"^# Bus: (.+)$").to_lowercase();
+        let bus_text = find_header_value(&content, &["# Bus: "]).to_lowercase();
         let bus = if bus_text.contains("bluetooth") {
             "bluetooth"
         } else if bus_text.contains("usb") {
@@ -449,7 +538,7 @@ impl KnownDevice {
         } else {
             ""
         };
-        let serial = first(&content, r"^# Serial: (.+)$");
+        let serial = find_header_value(&content, &["# Serial: "]);
         let identity = if !vendor_id.is_empty() && !product_id.is_empty() {
             [
                 vendor_id.as_str(),
@@ -490,10 +579,10 @@ impl KnownDevice {
 #[derive(Debug, Clone)]
 pub struct KnownDevices {
     pub path: PathBuf,
-    devices: IndexMap<String, KnownDevice>,
-    aliases: IndexMap<String, String>,
-    icons: IndexMap<String, String>,
-    colors: IndexMap<String, String>,
+    devices: OrderedMap<String, KnownDevice>,
+    aliases: OrderedMap<String, String>,
+    icons: OrderedMap<String, String>,
+    colors: OrderedMap<String, String>,
     order: Vec<String>,
 }
 
@@ -501,10 +590,10 @@ impl KnownDevices {
     pub fn new(path: Option<PathBuf>) -> KnownDevices {
         let mut store = KnownDevices {
             path: path.unwrap_or_else(default_path),
-            devices: IndexMap::new(),
-            aliases: IndexMap::new(),
-            icons: IndexMap::new(),
-            colors: IndexMap::new(),
+            devices: OrderedMap::new(),
+            aliases: OrderedMap::new(),
+            icons: OrderedMap::new(),
+            colors: OrderedMap::new(),
             order: Vec::new(),
         };
         store.load();
@@ -522,7 +611,7 @@ impl KnownDevices {
     pub fn load(&mut self) {
         let raw: Value = match std::fs::read_to_string(&self.path)
             .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
+            .and_then(|text| json::from_str(&text).ok())
         {
             Some(value) => value,
             None => {
@@ -551,7 +640,7 @@ impl KnownDevices {
                 .collect(),
             _ => Vec::new(),
         };
-        let mut loaded: IndexMap<String, KnownDevice> = IndexMap::new();
+        let mut loaded: OrderedMap<String, KnownDevice> = OrderedMap::new();
         for (key, value) in devices {
             let Some(value) = value.as_object() else {
                 continue;
@@ -605,7 +694,7 @@ impl KnownDevices {
         let payload = self.snapshot();
         let text = format!(
             "{}\n",
-            serde_json::to_string_pretty(&payload).map_err(|error| error.to_string())?
+            json::to_string_pretty(&payload)?
         );
         let mut temporary = self.path.clone();
         let suffix = format!(
@@ -643,7 +732,7 @@ impl KnownDevices {
 
         let mut imported_devices = 0usize;
         let mut imported_aliases = 0usize;
-        let mut id_map: IndexMap<String, String> = IndexMap::new();
+        let mut id_map: OrderedMap<String, String> = OrderedMap::new();
         let devices = devices
             .and_then(Value::as_object)
             .cloned()
@@ -871,7 +960,7 @@ impl KnownDevices {
                 continue;
             }
             let existing = self.devices.get(&key).cloned().unwrap_or_default();
-            let mut single = IndexMap::new();
+            let mut single = OrderedMap::new();
             single.insert(key.clone(), existing.clone());
             if existing.filename == record.filename
                 || hardware_match(&single, &record).as_deref() == Some(key.as_str())
@@ -1056,7 +1145,7 @@ impl KnownDevices {
 
     /// Sincroniza el registro con lo que hay realmente en /etc.
     pub fn reconcile(&mut self, installed: &[InstalledRule]) {
-        let by_filename: IndexMap<String, &InstalledRule> = installed
+        let by_filename: OrderedMap<String, &InstalledRule> = installed
             .iter()
             .filter(|rule| rule.kind == "generated")
             .map(|rule| (rule.filename.clone(), rule))
@@ -1141,7 +1230,7 @@ impl KnownDevices {
     }
 
     pub fn devices(&self) -> Vec<KnownDevice> {
-        let order: IndexMap<&str, usize> = self
+        let order: OrderedMap<&str, usize> = self
             .order
             .iter()
             .enumerate()
@@ -1176,8 +1265,8 @@ impl KnownDevices {
     }
 }
 
-fn string_map(value: Option<&Value>) -> IndexMap<String, String> {
-    let mut map = IndexMap::new();
+fn string_map(value: Option<&Value>) -> OrderedMap<String, String> {
+    let mut map = OrderedMap::new();
     if let Some(Value::Object(object)) = value {
         for (key, value) in object {
             if let Value::String(text) = value {
@@ -1191,7 +1280,7 @@ fn string_map(value: Option<&Value>) -> IndexMap<String, String> {
     map
 }
 
-fn string_map_value(map: &IndexMap<String, String>) -> Map<String, Value> {
+fn string_map_value(map: &OrderedMap<String, String>) -> Map {
     map.iter()
         .map(|(key, value)| (key.clone(), Value::String(value.clone())))
         .collect()
@@ -1208,8 +1297,8 @@ pub fn file_name(path: &Path) -> String {
 mod tests {
     use super::*;
 
-    fn temp_store() -> (tempfile::TempDir, KnownDevices) {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn temp_store() -> (crate::test_support::TempDir, KnownDevices) {
+        let dir = crate::test_support::tempdir().expect("tempdir");
         let path = dir.path().join("devices.json");
         let store = KnownDevices::new(Some(path));
         (dir, store)
@@ -1257,7 +1346,8 @@ mod tests {
     #[test]
     fn merges_snapshot_without_losing_local_data() {
         let (_dir, mut store) = temp_store();
-        let raw = serde_json::json!({
+        let raw = json::from_str(
+            r#"{
             "version": 1,
             "devices": {
                 "a": {"id": "a", "name": "Pad A", "vendor_id": "045e", "product_id": "0b13", "active": true},
@@ -1267,12 +1357,44 @@ mod tests {
             "icons": {"a": "gamepad"},
             "colors": {"a": "red"},
             "order": ["a", "b"]
-        });
+        }"#,
+        )
+        .expect("json");
         let (devices, aliases) = store.merge_snapshot(&raw, Some(false)).expect("merge");
         assert_eq!(devices, 2);
         assert_eq!(aliases, 1);
         assert_eq!(store.alias_for("a"), "Alias A");
         assert!(!store.get("a").expect("a").active);
+    }
+
+
+    #[test]
+    fn extracts_hardware_from_installed_rules() {
+        let kernel_rule = InstalledRule {
+            filename: "10-bt.rules".into(),
+            kind: "generated".into(),
+            title: "BT Pad".into(),
+            source: String::new(),
+            content: "# Generado por udev-rule-generator 1.19.0\nACTION!=\"remove\", SUBSYSTEMS==\"input\", KERNELS==\"*054C:09CC*\"\n"
+                .into(),
+        };
+        let device = KnownDevice::from_installed(&kernel_rule);
+        assert_eq!(device.vendor_id, "054c");
+        assert_eq!(device.product_id, "09cc");
+        assert_eq!(device.bus, "bluetooth");
+
+        let header_rule = InstalledRule {
+            filename: "10-header.rules".into(),
+            kind: "generated".into(),
+            title: "Pad".into(),
+            source: String::new(),
+            content: "# Generado por udev-rule-generator 1.19.0\n# Dispositivo: Mi Pad\n# Bus: USB · ID: 045E:0B13\nACTION!=\"remove\", TAG+=\"uaccess\"\n"
+                .into(),
+        };
+        let device = KnownDevice::from_installed(&header_rule);
+        assert_eq!(device.vendor_id, "045e");
+        assert_eq!(device.product_id, "0b13");
+        assert_eq!(device.name, "Mi Pad");
     }
 
     #[test]

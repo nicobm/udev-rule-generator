@@ -42,10 +42,11 @@ Rules with executable `RUN`, `PROGRAM`, or `IMPORT` directives are skipped.
 ## Technologies
 
 - Rust Edition 2024 workspace (MSRV 1.93), `#![forbid(unsafe_code)]` in application crates.
-- Wayland-only COSMIC GUI via `libcosmic`/iced with the pure-Rust `tiny-skia` software renderer.
+- `udev-rule-generator-core` has **zero external dependencies**: ordered maps, JSON, SHA-1/SHA-256, NFD accent folding, validation, CRC-32, DEFLATE/GZIP, TAR, and ZIP are implemented in pure Rust on top of `std`.
+- `udev-rule-generator-tools` depends only on the core crate.
+- Wayland-only COSMIC GUI via `libcosmic`/iced with the pure-Rust `tiny-skia` software renderer; apart from the core crate, its only direct crates are `libcosmic` and `zbus` (both Rust).
 - `pkexec --helper` for privileged writes; no runtime network access.
-- Pure-Rust direct dependencies for JSON, archives, hashing, regex, and normalization.
-- `src/gui/build.rs` generates a linker script so the build links against the runtime soname `libxkbcommon.so.0` without development packages.
+- `src/gui/build.rs` generates a linker script so the build links against the runtime soname `libxkbcommon.so.0` without development packages. The COSMIC/Wayland keyboard stack still uses that system C library at runtime.
 - Saved registry in `$XDG_CONFIG_HOME/udev-rule-generator/devices.json`.
 
 ## Thanks

@@ -94,3 +94,23 @@ Consequences: `tests/test_build.py` ya no compara contra Python en vivo;
 compara contra las salidas grabadas, que fueron verificadas contra el original
 antes de borrarlo. `agent_tools/tools/gen_i18n.py` genera la tabla de Rust
 desde el JSON conservado.
+
+## ADR-007: Núcleo sin dependencias externas
+
+Status: accepted (2026-12-28)
+
+Context: el workspace dependía de crates para JSON, expresiones regulares,
+mapas ordenados, hashes, normalización Unicode y archivos comprimidos, además
+de `tempfile` en pruebas.
+
+Decision: `udev-rule-generator-core` usa solo `std`. Se implementaron en Rust
+puro un mapa ordenado, un lector/escritor JSON compatible con la salida
+anterior, SHA-1/SHA-256, descomposición NFD para `slugify`, validaciones sin
+`regex`, CRC-32, DEFLATE/GZIP, TAR y ZIP. `tempfile` se reemplazó por un
+directorio temporal propio para pruebas. La GUI conserva `libcosmic` y `zbus`
+(ambos Rust); la herramienta `gen-i18n` solo depende del núcleo.
+
+Consequences: las pruebas de ida y vuelta de copias `.tar.gz` y presets
+ZIP/TAR.GZ siguen pasando, y el formato JSON persistido no cambia. La GUI
+Wayland sigue cargando `libxkbcommon.so.0` del sistema a través del stack de
+teclado de winit/libcosmic.

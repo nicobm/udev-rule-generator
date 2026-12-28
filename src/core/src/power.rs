@@ -5,9 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-use regex::Regex;
-
 use crate::host::{CommandResult, Host};
+use crate::patterns;
 use crate::tr;
 
 pub const USB_DEVICES_DIR: &str = "/sys/bus/usb/devices";
@@ -15,23 +14,6 @@ pub const USB_DEVICES_DIR: &str = "/sys/bus/usb/devices";
 const POLKIT_CANCELLED: i32 = 126;
 const POLKIT_NOT_AUTHORIZED: i32 = 127;
 const POLKIT_ERROR: i32 = 125;
-
-fn hex4() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"^[0-9a-f]{4}$").expect("regex válida"))
-}
-
-fn usb_sysname_regex() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"^[0-9]+-[0-9.]+$").expect("regex válida"))
-}
-
-fn usb_in_devpath() -> &'static Regex {
-    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| {
-        Regex::new(r"(?:^|/)([0-9]+-[0-9.]+):[0-9]+\.[0-9]+(?:/|$)").expect("regex válida")
-    })
-}
 
 /// Un dispositivo USB y su estado de autorización en el bus.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -65,8 +47,8 @@ impl UsbPowerDevice {
 /// Extrae el nombre sysfs del dispositivo USB desde un `DEVPATH`.
 pub fn usb_sysname_from_devpaths(devpaths: &[String]) -> String {
     for path in devpaths {
-        if let Some(captures) = usb_in_devpath().captures(path) {
-            return captures[1].to_string();
+        if let Some(sysname) = patterns::usb_parent_from_path(path) {
+            return sysname;
         }
     }
     String::new()
@@ -81,13 +63,13 @@ fn read_attr(host: &Host, path: &Path) -> String {
 fn scan_with_reads(host: &Host, directory: &str) -> Vec<UsbPowerDevice> {
     let mut devices = Vec::new();
     for sysname in host.list_dir(Path::new(directory)) {
-        if !usb_sysname_regex().is_match(&sysname) {
+        if !patterns::is_usb_sysname(&sysname) {
             continue;
         }
         let base = Path::new(directory).join(&sysname);
         let vendor_id = read_attr(host, &base.join("idVendor")).to_lowercase();
         let product_id = read_attr(host, &base.join("idProduct")).to_lowercase();
-        if !hex4().is_match(&vendor_id) || !hex4().is_match(&product_id) {
+        if !patterns::is_lower_hex4(&vendor_id) || !patterns::is_lower_hex4(&product_id) {
             continue;
         }
         let authorized = read_attr(host, &base.join("authorized"));
@@ -155,10 +137,10 @@ pub fn scan_usb_power(host: &Host, directory: &str) -> Vec<UsbPowerDevice> {
         let vendor_id = parts[1].trim().to_lowercase();
         let product_id = parts[2].trim().to_lowercase();
         let authorized = parts[3].trim();
-        if !usb_sysname_regex().is_match(&sysname) {
+        if !patterns::is_usb_sysname(&sysname) {
             continue;
         }
-        if !hex4().is_match(&vendor_id) || !hex4().is_match(&product_id) {
+        if !patterns::is_lower_hex4(&vendor_id) || !patterns::is_lower_hex4(&product_id) {
             continue;
         }
         if authorized != "0" && authorized != "1" {
@@ -227,7 +209,7 @@ pub fn find_usb_power(
 }
 
 fn parent_hub_sysname(sysname: &str) -> String {
-    if !usb_sysname_regex().is_match(sysname) {
+    if !patterns::is_usb_sysname(sysname) {
         return String::new();
     }
     if sysname.contains('.') {
@@ -275,7 +257,7 @@ pub fn hub_port_power_switching(host: &Host, sysname: &str, directory: &str) -> 
 
 /// Devuelve el `disable` del puerto USB que contiene al dispositivo.
 pub fn usb_port_disable_path(sysname: &str, directory: &str) -> String {
-    if !usb_sysname_regex().is_match(sysname) {
+    if !patterns::is_usb_sysname(sysname) {
         return String::new();
     }
     let (parent, interface, port_name) = if sysname.contains('.') {
@@ -328,14 +310,14 @@ pub fn read_usb_power(
     serial: &str,
     directory: &str,
 ) -> Option<UsbPowerDevice> {
-    if !usb_sysname_regex().is_match(sysname) {
+    if !patterns::is_usb_sysname(sysname) {
         return None;
     }
     let base = Path::new(directory).join(sysname);
     let found_vendor = read_attr(host, &base.join("idVendor")).to_lowercase();
     let found_product = read_attr(host, &base.join("idProduct")).to_lowercase();
     let authorized = read_attr(host, &base.join("authorized"));
-    if !hex4().is_match(&found_vendor) || !hex4().is_match(&found_product) {
+    if !patterns::is_lower_hex4(&found_vendor) || !patterns::is_lower_hex4(&found_product) {
         return None;
     }
     if authorized != "0" && authorized != "1" {
@@ -427,7 +409,7 @@ pub fn set_usb_connection(
     connected: bool,
     directory: &str,
 ) -> Result<(), String> {
-    if !usb_sysname_regex().is_match(sysname) {
+    if !patterns::is_usb_sysname(sysname) {
         return Err(tr!(
             "Dispositivo USB no válido: {value!r}",
             "value" => sysname

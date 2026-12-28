@@ -73,11 +73,11 @@ pub fn normalize_color(color_id: &str) -> String {
 
 #[derive(Default, Clone)]
 pub struct Pending {
-    pub known: indexmap::IndexMap<String, bool>,
-    pub unknown: indexmap::IndexMap<String, Joystick>,
-    pub ignored: indexmap::IndexMap<String, bool>,
-    pub ignored_joysticks: indexmap::IndexMap<String, Joystick>,
-    pub presets: indexmap::IndexMap<String, bool>,
+    pub known: udev_rule_generator_core::ordered::OrderedMap<String, bool>,
+    pub unknown: udev_rule_generator_core::ordered::OrderedMap<String, Joystick>,
+    pub ignored: udev_rule_generator_core::ordered::OrderedMap<String, bool>,
+    pub ignored_joysticks: udev_rule_generator_core::ordered::OrderedMap<String, Joystick>,
+    pub presets: udev_rule_generator_core::ordered::OrderedMap<String, bool>,
 }
 
 pub struct State {
@@ -152,7 +152,7 @@ pub fn preset_by_id(id: &str) -> Preset {
 pub fn ignored_entries(
     records: &[KnownDevice],
     connected: &[Joystick],
-    pending_ignored: &indexmap::IndexMap<String, bool>,
+    pending_ignored: &udev_rule_generator_core::ordered::OrderedMap<String, bool>,
 ) -> Vec<(Joystick, Option<KnownDevice>, bool)> {
     let ignored_ids: HashSet<String> = connected
         .iter()
@@ -246,9 +246,9 @@ pub fn js_nodes_label(device: &Joystick) -> String {
 pub fn collect_master_switches(
     devices: &[KnownDevice],
     connected: &[Joystick],
-    pending_known: &indexmap::IndexMap<String, bool>,
-    pending_unknown: &indexmap::IndexMap<String, Joystick>,
-    pending_ignored: &indexmap::IndexMap<String, bool>,
+    pending_known: &udev_rule_generator_core::ordered::OrderedMap<String, bool>,
+    pending_unknown: &udev_rule_generator_core::ordered::OrderedMap<String, Joystick>,
+    pending_ignored: &udev_rule_generator_core::ordered::OrderedMap<String, bool>,
     presets: [bool; 3],
 ) -> Vec<bool> {
     let ignorable: HashSet<String> = connected
@@ -644,14 +644,14 @@ mod tests {
     }
 
     fn no_pending() -> (
-        indexmap::IndexMap<String, bool>,
-        indexmap::IndexMap<String, Joystick>,
-        indexmap::IndexMap<String, bool>,
+        udev_rule_generator_core::ordered::OrderedMap<String, bool>,
+        udev_rule_generator_core::ordered::OrderedMap<String, Joystick>,
+        udev_rule_generator_core::ordered::OrderedMap<String, bool>,
     ) {
         (
-            indexmap::IndexMap::new(),
-            indexmap::IndexMap::new(),
-            indexmap::IndexMap::new(),
+            udev_rule_generator_core::ordered::OrderedMap::new(),
+            udev_rule_generator_core::ordered::OrderedMap::new(),
+            udev_rule_generator_core::ordered::OrderedMap::new(),
         )
     }
 
@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     fn preset_rule_names_uses_stored_archive() {
-        let directory = tempfile::tempdir().expect("tempdir");
+        let directory = udev_rule_generator_core::test_support::tempdir().expect("tempdir");
         let mut external = ExternalRules::new(Some(directory.path().to_path_buf()));
         let preset = presets()
             .into_iter()
@@ -715,7 +715,7 @@ mod tests {
     #[test]
     fn ignored_connected_device_follows_pending_on() {
         let led = ignorable_led();
-        let mut pending = indexmap::IndexMap::new();
+        let mut pending = udev_rule_generator_core::ordered::OrderedMap::new();
         pending.insert(device_identity(&led), true);
         let entries = ignored_entries(&[], &[led], &pending);
         assert_eq!(entries.len(), 1);
@@ -725,7 +725,7 @@ mod tests {
     #[test]
     fn ignored_connected_device_defaults_off() {
         let led = ignorable_led();
-        let entries = ignored_entries(&[], &[led], &indexmap::IndexMap::new());
+        let entries = ignored_entries(&[], &[led], &udev_rule_generator_core::ordered::OrderedMap::new());
         assert_eq!(entries.len(), 1);
         assert!(!entries[0].2);
     }

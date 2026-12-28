@@ -1,6 +1,6 @@
 //! Detalles de compatibilidad con Python que usan los datos persistidos.
 
-use serde_json::Value;
+use crate::json::Value;
 
 /// `str(value)` de Python para un valor JSON.
 pub fn py_str(value: &Value) -> String {
@@ -79,17 +79,16 @@ fn iso_from_unix(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn python_strings() {
-        assert_eq!(py_str(&json!("hola")), "hola");
-        assert_eq!(py_str(&json!(12)), "12");
-        assert_eq!(py_str(&json!(true)), "True");
+        assert_eq!(py_str(&Value::from("hola")), "hola");
+        assert_eq!(py_str(&Value::from(12)), "12");
+        assert_eq!(py_str(&Value::from(true)), "True");
         assert_eq!(py_str(&Value::Null), "None");
-        assert_eq!(py_repr(&json!("a'b")), "\"a'b\"");
-        assert!(py_truthy(&json!([1])));
-        assert!(!py_truthy(&json!("")));
+        assert_eq!(py_repr(&Value::from("a'b")), "\"a'b\"");
+        assert!(py_truthy(&Value::Array(vec![Value::from(1)])));
+        assert!(!py_truthy(&Value::from("")));
     }
 
     #[test]

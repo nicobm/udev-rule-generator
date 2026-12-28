@@ -6,9 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use indexmap::IndexMap;
-use serde_json::{Map, Value};
-
+use crate::json::{self, Map, Value};
+use crate::ordered::OrderedMap;
 use crate::presets::Preset;
 use crate::userconfig::default_config_dir;
 
@@ -22,7 +21,7 @@ pub struct ExternalRules {
     pub config_dir: PathBuf,
     pub state_file: PathBuf,
     pub cache_dir: PathBuf,
-    packages: IndexMap<String, Map<String, Value>>,
+    packages: OrderedMap<String, Map>,
 }
 
 impl ExternalRules {
@@ -34,21 +33,21 @@ impl ExternalRules {
             config_dir,
             state_file,
             cache_dir,
-            packages: IndexMap::new(),
+            packages: OrderedMap::new(),
         };
         rules.packages = rules.load();
         rules
     }
 
-    fn load(&self) -> IndexMap<String, Map<String, Value>> {
+    fn load(&self) -> OrderedMap<String, Map> {
         let Ok(text) = std::fs::read_to_string(&self.state_file) else {
-            return IndexMap::new();
+            return OrderedMap::new();
         };
-        let Ok(raw) = serde_json::from_str::<Value>(&text) else {
-            return IndexMap::new();
+        let Ok(raw) = json::from_str(&text) else {
+            return OrderedMap::new();
         };
         let Some(packages) = raw.get("packages").and_then(Value::as_object) else {
-            return IndexMap::new();
+            return OrderedMap::new();
         };
         packages
             .iter()
@@ -67,8 +66,7 @@ impl ExternalRules {
         payload.insert("packages".into(), Value::Object(packages));
         let text = format!(
             "{}\n",
-            serde_json::to_string_pretty(&Value::Object(payload))
-                .map_err(|error| error.to_string())?
+            json::to_string_pretty(&Value::Object(payload))?
         );
         let temporary = self.state_file.with_extension("json.tmp");
         std::fs::write(&temporary, text).map_err(|error| error.to_string())?;
@@ -165,7 +163,7 @@ mod tests {
 
     #[test]
     fn stores_and_reads_archive() {
-        let dir = tempfile::tempdir().expect("tempdir");
+        let dir = crate::test_support::tempdir().expect("tempdir");
         let mut rules = ExternalRules::new(Some(dir.path().to_path_buf()));
         let preset = steam_preset().remove(0);
         rules

@@ -3,12 +3,11 @@
 //! Port de `core/backup.py`.
 
 use std::collections::HashMap;
-use std::io::{Cursor, Read};
 
-use serde_json::{Map, Value};
-
+use crate::archive;
 use crate::host::Host;
 use crate::installed::{list_installed_rules, parse_header};
+use crate::json::{self, Map, Value};
 use crate::known::KnownDevices;
 use crate::pycompat::py_str;
 use crate::rules::validate_rule_filename;
@@ -66,34 +65,9 @@ pub struct ImportResult {
 fn json_bytes(value: &Value) -> Vec<u8> {
     format!(
         "{}\n",
-        serde_json::to_string_pretty(value).unwrap_or_else(|_| "null".to_string())
+        json::to_string_pretty(value).unwrap_or_else(|_| "null".to_string())
     )
     .into_bytes()
-}
-
-fn add_bytes(
-    archive: &mut tar::Builder<flate2::write::GzEncoder<Vec<u8>>>,
-    name: &str,
-    content: &[u8],
-    mtime: u64,
-) -> Result<(), BackupError> {
-    let mut header = tar::Header::new_gnu();
-    header.set_size(content.len() as u64);
-    header.set_mode(0o644);
-    header.set_mtime(mtime);
-    header.set_uid(0);
-    header.set_gid(0);
-    header.set_entry_type(tar::EntryType::Regular);
-    header
-        .set_username("")
-        .map_err(|error| BackupError(error.to_string()))?;
-    header
-        .set_groupname("")
-        .map_err(|error| BackupError(error.to_string()))?;
-    header.set_cksum();
-    archive
-        .append_data(&mut header, name, content)
-        .map_err(|error| BackupError(error.to_string()))
 }
 
 /// Crea un `.tar.gz` con `devices.json` y las reglas propias.
@@ -153,36 +127,27 @@ pub fn create_backup(
         ),
     );
 
-    let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
-        Vec::new(),
-        flate2::Compression::default(),
-    ));
-    archive.mode(tar::HeaderMode::Complete);
     let mtime = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0);
-    add_bytes(
-        &mut archive,
-        MANIFEST_NAME,
-        &json_bytes(&Value::Object(manifest)),
-        mtime,
-    )?;
-    add_bytes(&mut archive, DEVICES_NAME, &json_bytes(&snapshot), mtime)?;
+    let manifest_bytes = json_bytes(&Value::Object(manifest));
+    let devices_bytes = json_bytes(&snapshot);
+    let mut members: Vec<(String, Vec<u8>)> = vec![
+        (MANIFEST_NAME.to_string(), manifest_bytes),
+        (DEVICES_NAME.to_string(), devices_bytes),
+    ];
     for rule in &generated {
-        add_bytes(
-            &mut archive,
-            &format!("{RULES_PREFIX}{}", rule.filename),
-            rule.content.as_bytes(),
-            mtime,
-        )?;
+        members.push((
+            format!("{RULES_PREFIX}{}", rule.filename),
+            rule.content.as_bytes().to_vec(),
+        ));
     }
-    let encoder = archive
-        .into_inner()
-        .map_err(|error| BackupError(error.to_string()))?;
-    let data = encoder
-        .finish()
-        .map_err(|error| BackupError(error.to_string()))?;
+    let refs: Vec<(&str, &[u8])> = members
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_slice()))
+        .collect();
+    let data = archive::create_tar_gz(&refs, mtime);
 
     let info = BackupInfo {
         devices: device_count,
@@ -222,32 +187,24 @@ fn read_archive(data: &[u8]) -> Result<(Value, Value, HashMap<String, String>), 
         )));
     }
     let mut files: HashMap<String, String> = HashMap::new();
-    let decoder = flate2::read::GzDecoder::new(Cursor::new(data));
-    let mut archive = tar::Archive::new(decoder);
-    let entries = archive
-        .entries()
+    let unpacked = archive::gunzip(data)
+        .map_err(|_| BackupError(tr!("El archivo de copia de seguridad no es válido.")))?;
+    let entries = archive::read_tar(&unpacked)
         .map_err(|_| BackupError(tr!("El archivo de copia de seguridad no es válido.")))?;
     let mut members = 0usize;
     let mut total = 0usize;
     for entry in entries {
-        let mut entry = entry
-            .map_err(|_| BackupError(tr!("El archivo de copia de seguridad no es válido.")))?;
         members += 1;
         if members > MAX_MEMBERS {
             return Err(BackupError(tr!(
                 "El archivo de copia de seguridad no es válido."
             )));
         }
-        let path = entry
-            .path()
-            .map_err(|_| BackupError(tr!("El archivo de copia de seguridad no es válido.")))?
-            .to_string_lossy()
-            .into_owned();
-        let mut name = path;
+        let mut name = entry.name;
         while let Some(rest) = name.strip_prefix("./") {
             name = rest.to_string();
         }
-        let is_directory = entry.header().entry_type().is_dir();
+        let is_directory = entry.is_dir;
         if is_directory && name.ends_with('/') {
             name.pop();
         }
@@ -265,7 +222,7 @@ fn read_archive(data: &[u8]) -> Result<(Value, Value, HashMap<String, String>), 
         if is_directory {
             continue;
         }
-        if !entry.header().entry_type().is_file() {
+        if !entry.is_file {
             return Err(BackupError(tr!(
                 "El archivo de copia de seguridad no es válido."
             )));
@@ -275,13 +232,8 @@ fn read_archive(data: &[u8]) -> Result<(Value, Value, HashMap<String, String>), 
                 "El archivo de copia de seguridad no es válido."
             )));
         }
-        let size = entry.header().size().unwrap_or(0);
-        decode_member_size(size, &mut total)?;
-        let mut content = Vec::new();
-        entry
-            .read_to_end(&mut content)
-            .map_err(|_| BackupError(tr!("El archivo de copia de seguridad no es válido.")))?;
-        let text = String::from_utf8(content)
+        decode_member_size(entry.data.len() as u64, &mut total)?;
+        let text = String::from_utf8(entry.data)
             .map_err(|_| BackupError(tr!("El archivo de copia de seguridad no es válido.")))?;
         files.insert(name, text);
     }
@@ -296,7 +248,7 @@ fn read_archive(data: &[u8]) -> Result<(Value, Value, HashMap<String, String>), 
             "El archivo de copia de seguridad no contiene manifest.json."
         ))
     })?;
-    let raw_manifest: Value = serde_json::from_str(manifest_text)
+    let raw_manifest: Value = json::from_str(manifest_text)
         .map_err(|_| BackupError(tr!("El archivo de copia de seguridad no es válido.")))?;
     let Some(manifest) = raw_manifest.as_object() else {
         return Err(BackupError(tr!(
@@ -379,7 +331,7 @@ fn read_archive(data: &[u8]) -> Result<(Value, Value, HashMap<String, String>), 
     }
 
     let raw_devices: Value =
-        serde_json::from_str(files.get(DEVICES_NAME).map(String::as_str).unwrap_or(""))
+        json::from_str(files.get(DEVICES_NAME).map(String::as_str).unwrap_or(""))
             .map_err(|_| BackupError(tr!("El archivo de copia de seguridad no es válido.")))?;
     let Some(devices) = raw_devices.as_object() else {
         return Err(BackupError(tr!(
@@ -479,8 +431,8 @@ pub fn import_backup(
 mod tests {
     use super::*;
 
-    fn store() -> (tempfile::TempDir, KnownDevices) {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn store() -> (crate::test_support::TempDir, KnownDevices) {
+        let dir = crate::test_support::tempdir().expect("tempdir");
         let store = KnownDevices::new(Some(dir.path().join("devices.json")));
         (dir, store)
     }
@@ -512,12 +464,8 @@ mod tests {
         let (data, info) = create_backup(&host, &mut store).expect("backup");
         assert_eq!(info.devices, 1);
         assert!(info.rules.is_empty());
-        let mut other = KnownDevices::new(Some(
-            tempfile::tempdir()
-                .expect("dir")
-                .path()
-                .join("devices.json"),
-        ));
+        let other_dir = crate::test_support::tempdir().expect("dir");
+        let mut other = KnownDevices::new(Some(other_dir.path().join("devices.json")));
         let result = import_backup(&host, &mut other, &data).expect("import");
         assert_eq!(result.devices, 1);
     }

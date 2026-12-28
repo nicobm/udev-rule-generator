@@ -604,7 +604,7 @@ impl App {
                 .push(icon_button(
                     "folder-open-symbolic",
                     tr!("Elegir un ZIP o TAR.GZ de reglas"),
-                    (!self.busy).then(|| Message::PresetPick(preset_id)),
+                    (!self.busy).then_some(Message::PresetPick(preset_id)),
                 ))
                 .push(widget::toggler(active).on_toggle_maybe(
                     (!self.busy && available)
