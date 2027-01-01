@@ -2,7 +2,7 @@
 
 Detects joysticks and gamepads on Linux and generates udev rules to enable them.
 
-Linux tool written in Rust with a COSMIC (`libcosmic`/iced) desktop GUI. It detects connected controllers, creates narrow permission rules (`MODE="0660"`, `TAG+="uaccess"`), and only writes to `/etc/udev/rules.d` after you select a rule and authenticate through polkit. It never installs rules automatically and stores no password. The workspace has `udev-rule-generator-core`, `udev-rule-generator-gui`, and `udev-rule-generator-tools`.
+Linux tool written in Rust with a Wayland desktop GUI implemented entirely in Rust. It detects connected controllers, creates narrow permission rules (`MODE="0660"`, `TAG+="uaccess"`), and only writes to `/etc/udev/rules.d` after you select a rule and authenticate through polkit. It never installs rules automatically and stores no password. The workspace has `udev-rule-generator-core`, `udev-rule-generator-gui`, and `udev-rule-generator-tools`.
 
 ## Background
 
@@ -12,7 +12,7 @@ Many distributions lack udev rules for some controllers or omit rule sets such a
 
 Build dependencies: Rust 1.93+, `git`, and network access on the first build. No `pkg-config` or C development headers are needed.
 
-Runtime dependencies: a Wayland compositor, the system `libxkbcommon.so.0` (already present in Wayland sessions), `udevadm`, `pkexec` with a polkit agent, and D-Bus with an XDG desktop portal backend for file dialogs and notifications. The GUI uses the pure-Rust software renderer, so it does not require Vulkan or OpenGL.
+Runtime dependencies: a Wayland compositor, `udevadm`, `pkexec` with a polkit agent, and D-Bus with an XDG desktop portal backend for file dialogs and notifications. The GUI uses the pure-Rust software renderer, so it does not require Vulkan, OpenGL or any C library.
 
 ```bash
 cargo build --release --workspace
@@ -44,9 +44,8 @@ Rules with executable `RUN`, `PROGRAM`, or `IMPORT` directives are skipped.
 - Rust Edition 2024 workspace (MSRV 1.93), `#![forbid(unsafe_code)]` in application crates.
 - `udev-rule-generator-core` has **zero external dependencies**: ordered maps, JSON, SHA-1/SHA-256, NFD accent folding, validation, CRC-32, DEFLATE/GZIP, TAR, and ZIP are implemented in pure Rust on top of `std`.
 - `udev-rule-generator-tools` depends only on the core crate.
-- Wayland-only COSMIC GUI via `libcosmic`/iced with the pure-Rust `tiny-skia` software renderer; apart from the core crate, its only direct crates are `libcosmic` and `zbus` (both Rust).
+- Wayland-only GUI written in Rust: a small client built on `wayland-client` + `calloop` (pure-Rust Wayland backend, no libwayland), software rendering with `tiny-skia` + `resvg`, text with `ab_glyph` + `fontdb`, keyboard handling with pure-Rust `wayland-keyboard` (`wkb`, including keymaps, modifiers, compose and dead keys), file dialogs/theme via `ashpd`/`zbus`. No `libcosmic`, `iced`, `winit`, `smithay-client-toolkit`, `xkbcommon` or `libxkbcommon`.
 - `pkexec --helper` for privileged writes; no runtime network access.
-- `src/gui/build.rs` generates a linker script so the build links against the runtime soname `libxkbcommon.so.0` without development packages. The COSMIC/Wayland keyboard stack still uses that system C library at runtime.
 - Saved registry in `$XDG_CONFIG_HOME/udev-rule-generator/devices.json`.
 
 ## Thanks

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Replaces the `libcosmic`/iced GUI with a pure-Rust Wayland client
+  (`wayland-client`, `calloop`, `tiny-skia`, `resvg`, `ab_glyph`, `wayland-keyboard`).
+  Removes `libcosmic`, `iced`, `winit`, `smithay-client-toolkit`, `xkbcommon`
+  and `xkbcommon-dl`; the GUI no longer links or loads `libxkbcommon` and has
+  no vendored crates. Views, toasts, dialogs, keyboard shortcuts, file
+  dialogs, notifications and theme watching are preserved.
 - Detects `no_new_privs` and non-setuid `pkexec` before invoking polkit, and
   explains how to launch the application from a normal desktop session when
   pkexec cannot be trusted.

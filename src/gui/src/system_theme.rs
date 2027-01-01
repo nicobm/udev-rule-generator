@@ -1,15 +1,14 @@
 //! Detección del esquema de color preferido por el sistema.
 //!
-//! En sesiones COSMIC se deja que `libcosmic` lea la configuración del sistema.
-//! En otros escritorios se consulta el portal XDG y, como respaldo, la
-//! configuración local de LXQt, GTK y KDE.
+//! Se consulta el portal XDG y, como respaldo, la configuración local de LXQt,
+//! GTK y KDE.
 
 use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use cosmic::dialog::ashpd::desktop::settings::{ColorScheme, Settings};
+use ashpd::desktop::settings::{ColorScheme, Settings};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InitialTheme {
@@ -22,16 +21,9 @@ pub struct InitialTheme {
 type IniMap = HashMap<(String, String), String>;
 
 pub fn initial_theme() -> InitialTheme {
-    if is_cosmic_session() {
-        InitialTheme {
-            watch: false,
-            dark: false,
-        }
-    } else {
-        InitialTheme {
-            watch: true,
-            dark: local_preference().unwrap_or(false),
-        }
+    InitialTheme {
+        watch: true,
+        dark: local_preference().unwrap_or(false),
     }
 }
 
@@ -44,62 +36,6 @@ pub fn local_preference() -> Option<bool> {
     gtk_preference().or_else(kde_preference)
 }
 
-const REQUIRED_ICONS: &[&str] = &[
-    "open-menu-symbolic",
-    "window-close-symbolic",
-    "window-minimize-symbolic",
-    "window-maximize-symbolic",
-    "document-edit-symbolic",
-];
-
-/// Chooses an installed icon theme so standard symbolic icons are available
-/// on desktops that do not ship the COSMIC icon theme.
-pub fn icon_theme() -> Option<String> {
-    if let Some(value) = env::var("UDEV_RULE_GENERATOR_ICON_THEME")
-        .ok()
-        .filter(|value| !value.is_empty())
-        && theme_installed(&value)
-    {
-        return Some(value);
-    }
-    if is_cosmic_session() && theme_has_required_icons("Cosmic") {
-        return Some("Cosmic".to_string());
-    }
-    if let Some(theme) = lxqt_icon_theme().filter(|theme| theme_has_required_icons(theme)) {
-        return Some(theme);
-    }
-    if let Some(theme) = gtk_icon_theme().filter(|theme| theme_has_required_icons(theme)) {
-        return Some(theme);
-    }
-    for candidate in ["Adwaita", "Cosmic", "breeze", "breeze-dark"] {
-        if theme_has_required_icons(candidate) {
-            return Some(candidate.to_string());
-        }
-    }
-    if let Some(theme) = lxqt_icon_theme().filter(|theme| theme_installed(theme)) {
-        return Some(theme);
-    }
-    if let Some(theme) = gtk_icon_theme().filter(|theme| theme_installed(theme)) {
-        return Some(theme);
-    }
-    for candidate in ["Adwaita", "breeze", "breeze-dark", "hicolor"] {
-        if theme_installed(candidate) {
-            return Some(candidate.to_string());
-        }
-    }
-    None
-}
-
-/// Finds an SVG icon file in fallback icon themes when the active theme lacks it.
-pub fn find_icon_path(name: &str) -> Option<PathBuf> {
-    for theme in ["Cosmic", "Adwaita", "breeze", "breeze-dark"] {
-        if let Some(path) = find_icon_in_theme(theme, name) {
-            return Some(path);
-        }
-    }
-    None
-}
-
 /// Queries the XDG desktop portal for `org.freedesktop.appearance`
 /// `color-scheme`.
 pub async fn portal_preference() -> Option<bool> {
@@ -110,10 +46,6 @@ pub async fn portal_preference() -> Option<bool> {
         ColorScheme::PreferLight => Some(false),
         ColorScheme::NoPreference => None,
     }
-}
-
-fn is_cosmic_session() -> bool {
-    desktop_tokens().iter().any(|token| token == "cosmic")
 }
 
 fn is_lxqt_session() -> bool {
@@ -224,11 +156,6 @@ fn lxqt_preference_from_ini(ini: &IniMap) -> Option<bool> {
     Some(color_is_dark(color))
 }
 
-fn lxqt_icon_theme() -> Option<String> {
-    get(&lxqt_config(), "General", "icon_theme")
-        .filter(|theme| !theme.is_empty())
-        .map(str::to_string)
-}
 
 fn gtk_preference() -> Option<bool> {
     let home = config_home()?;
@@ -258,72 +185,10 @@ fn gtk_preference() -> Option<bool> {
     None
 }
 
-fn gtk_icon_theme() -> Option<String> {
-    let home = config_home()?;
-    for directory in ["gtk-4.0", "gtk-3.0"] {
-        let Ok(text) = fs::read_to_string(home.join(directory).join("settings.ini")) else {
-            continue;
-        };
-        let ini = parse_ini(&text);
-        if let Some(theme) = get(&ini, "Settings", "gtk-icon-theme-name")
-            .or_else(|| get(&ini, "General", "gtk-icon-theme-name"))
-            .filter(|theme| !theme.is_empty())
-        {
-            return Some(theme.to_string());
-        }
-    }
-    None
-}
 
-fn icon_dirs() -> Vec<PathBuf> {
-    let mut icon_dirs = Vec::new();
-    if let Some(data_home) = env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
-        icon_dirs.push(PathBuf::from(data_home).join("icons"));
-    } else if let Some(home) = env::var_os("HOME").filter(|value| !value.is_empty()) {
-        icon_dirs.push(PathBuf::from(home).join(".local/share/icons"));
-    }
-    if let Some(data_dirs) = env::var_os("XDG_DATA_DIRS").filter(|value| !value.is_empty()) {
-        icon_dirs.extend(env::split_paths(&data_dirs).map(|dir| dir.join("icons")));
-    } else {
-        icon_dirs.push(PathBuf::from("/usr/local/share/icons"));
-        icon_dirs.push(PathBuf::from("/usr/share/icons"));
-    }
-    icon_dirs
-}
 
-fn theme_installed(name: &str) -> bool {
-    icon_dirs()
-        .into_iter()
-        .any(|directory| directory.join(name).join("index.theme").is_file())
-}
 
-fn theme_has_required_icons(theme: &str) -> bool {
-    theme_installed(theme)
-        && REQUIRED_ICONS
-            .iter()
-            .all(|name| find_icon_in_theme(theme, name).is_some())
-}
 
-fn find_icon_in_theme(theme: &str, name: &str) -> Option<PathBuf> {
-    let file_name = format!("{name}.svg");
-    for base in icon_dirs() {
-        let theme_dir = base.join(theme);
-        let Ok(index) = fs::read_to_string(theme_dir.join("index.theme")) else {
-            continue;
-        };
-        let ini = parse_ini(&index);
-        let Some(directories) = get(&ini, "Icon Theme", "Directories") else {
-            continue;
-        };
-        for subdir in directories.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            let candidate = theme_dir.join(subdir).join(&file_name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
 
 fn kde_preference() -> Option<bool> {
     let home = config_home()?;
@@ -426,16 +291,4 @@ mod tests {
         assert!(!is_dark_rgb(239, 239, 239));
     }
 
-    #[test]
-    fn resolves_standard_icons_for_selected_theme() {
-        let Some(theme) = icon_theme() else {
-            return;
-        };
-        cosmic::icon_theme::set_default(theme);
-        for name in REQUIRED_ICONS {
-            let resolved = cosmic::widget::icon::from_name(*name).path().is_some()
-                || find_icon_path(name).is_some();
-            assert!(resolved, "missing standard icon {name}");
-        }
-    }
 }

@@ -107,10 +107,34 @@ Decision: `udev-rule-generator-core` usa solo `std`. Se implementaron en Rust
 puro un mapa ordenado, un lector/escritor JSON compatible con la salida
 anterior, SHA-1/SHA-256, descomposición NFD para `slugify`, validaciones sin
 `regex`, CRC-32, DEFLATE/GZIP, TAR y ZIP. `tempfile` se reemplazó por un
-directorio temporal propio para pruebas. La GUI conserva `libcosmic` y `zbus`
-(ambos Rust); la herramienta `gen-i18n` solo depende del núcleo.
+directorio temporal propio para pruebas. La GUI usa `zbus` y el stack Wayland
+puro descrito en ADR-008; la herramienta `gen-i18n` solo depende del núcleo.
 
 Consequences: las pruebas de ida y vuelta de copias `.tar.gz` y presets
 ZIP/TAR.GZ siguen pasando, y el formato JSON persistido no cambia. La GUI
-Wayland sigue cargando `libxkbcommon.so.0` del sistema a través del stack de
-teclado de winit/libcosmic.
+Wayland ya no usa `libcosmic`/`xkbcommon`: la GUI es un cliente Wayland
+propio sobre `wayland-client` + `calloop` con render software (`tiny-skia`) y
+teclado puro en Rust (`wayland-keyboard`/`wkb`). No enlaza ni carga
+`libxkbcommon`, `libwayland` ni ninguna otra biblioteca C.
+
+## ADR-008: GUI Wayland 100 % Rust sin libcosmic ni xkbcommon
+
+Status: accepted (2026-12-31)
+
+Context: `libcosmic` y su stack (`iced_winit`, `winit`, `smithay-client-toolkit`)
+arrastraban los crates `xkbcommon` 0.7/0.8 y `xkbcommon-dl`, que enlazan o
+cargan en runtime la biblioteca C `libxkbcommon.so.0`. Sustituirlos por un
+shim vendorizado obligaba a mantener código de terceros dentro del repo.
+
+Decision: se eliminó `libcosmic`, `iced`, `winit`, `smithay-client-toolkit`,
+`xkbcommon` y `xkbcommon-dl`. La GUI es ahora un cliente Wayland propio con
+`wayland-client` (backend `rs` puro, sin libwayland), `calloop`,
+`calloop-wayland-source`, `tiny-skia`, `resvg`/`usvg`, `ab_glyph`/`fontdb` y
+`wayland-keyboard` (`wkb`) para keymaps, modificadores y compose. Los portales
+XDG siguen con `ashpd`/`zbus`. No hay dependencias C ni crates vendorizados.
+
+Consequences: la interfaz mantiene las mismas vistas, diálogos, atajos,
+portapeles del portal, notificaciones D-Bus, temas y pruebas lógicas; el
+binario enlaza solo `libc`/`libm`/`libgcc_s` y el teclado no necesita
+`libxkbcommon`. Se eliminaron `src/gui/build.rs`, `.cargo/config.toml` y la
+dependencia de `pkg-config`.

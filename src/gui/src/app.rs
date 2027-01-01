@@ -1,19 +1,13 @@
-//! Estado y lógica de la aplicación COSMIC (arquitectura Elm de iced).
-//!
-//! Port de `gui/window.py`, `gui/device_manager.py` y de los diálogos.
+//! Estado y acciones de la aplicación (sin dependencias gráficas).
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use cosmic::app::{Core, Task};
-use cosmic::dialog::file_chooser::{self, FileFilter};
-use cosmic::widget::{self, Toast, ToastId, Toasts};
-use cosmic::{ApplicationExt, Element};
-
+use ashpd::desktop::file_chooser::{FileFilter, OpenFileRequest, SaveFileRequest};
 use udev_rule_generator_core::backup::{create_backup, import_backup};
 use udev_rule_generator_core::devices::{
     detect_joysticks, detect_state, parse_udev_properties, Detection, Joystick,
@@ -34,7 +28,7 @@ use udev_rule_generator_core::steam::steam_running;
 use udev_rule_generator_core::tr;
 use udev_rule_generator_core::uinput::uinput_available;
 use udev_rule_generator_core::userconfig::device_identity;
-use udev_rule_generator_core::{FileMap, APP_ID, APP_NAME};
+use udev_rule_generator_core::{FileMap, APP_NAME};
 
 use crate::devtest;
 use crate::logic::{
@@ -98,12 +92,8 @@ impl Drop for DeviceTest {
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    Tick,
-    Noop,
-    CheckTheme,
     ThemePreference(Option<bool>),
     Error(String),
-    ToastClosed(ToastId),
     // Detección
     Detected(u64, bool, Arc<Detection>, bool),
     Metadata(Arc<(Vec<InstalledRule>, bool)>),
@@ -147,23 +137,54 @@ pub enum Message {
     OpenDeviceTest(Box<Joystick>),
 }
 
-/// Ejecuta `job` en un hilo y entrega el resultado como mensaje.
-fn job<T, F, M>(work: F, map: M) -> Task<Message>
+#[derive(Debug, Clone)]
+pub struct Toast {
+    pub text: String,
+    pub created: Instant,
+}
+
+fn spawn_job<T, F, M>(tx: &Sender<Message>, work: F, map: M)
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
     M: FnOnce(T) -> Message + Send + 'static,
 {
-    cosmic::task::future(async move {
-        let (sender, receiver) = cosmic::iced::futures::channel::oneshot::channel::<T>();
-        std::thread::spawn(move || {
-            let _ = sender.send(work());
-        });
-        match receiver.await {
-            Ok(value) => map(value),
-            Err(_) => Message::Noop,
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        let result = work();
+        let _ = tx.send(map(result));
+    });
+}
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime")
+        .block_on(future)
+}
+
+fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let rest = uri.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let bytes = rest.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).ok()?;
+            if let Ok(value) = u8::from_str_radix(hex, 16) {
+                decoded.push(value);
+                index += 3;
+                continue;
+            }
         }
-    })
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    Some(PathBuf::from(OsString::from_vec(decoded)))
 }
 
 pub fn host() -> Host {
@@ -171,42 +192,30 @@ pub fn host() -> Host {
 }
 
 pub struct App {
-    pub core: Core,
     pub state: State,
     pub external: ExternalRules,
-    pub toasts: Toasts<Message>,
+    pub toasts: Vec<Toast>,
     pub dialog: Option<Dialog>,
     pub page: Option<ContextPage>,
     pub rules_test: Option<Arc<Vec<RulesTestResult>>>,
     pub device_test: Option<DeviceTest>,
     pub busy: bool,
     pub busy_message: String,
+    pub dark_theme: bool,
     monitor: Option<UdevMonitor>,
     monitor_dirty: Arc<AtomicBool>,
     detecting: bool,
     generation: u64,
     ticks: u32,
     watch_theme: bool,
-    dark_theme: bool,
     portal_preference: Option<bool>,
+    tx: Sender<Message>,
+    rx: Receiver<Message>,
 }
 
-impl cosmic::Application for App {
-    type Executor = cosmic::executor::Default;
-    type Flags = system_theme::InitialTheme;
-    type Message = Message;
-
-    const APP_ID: &'static str = APP_ID;
-
-    fn core(&self) -> &Core {
-        &self.core
-    }
-
-    fn core_mut(&mut self) -> &mut Core {
-        &mut self.core
-    }
-
-    fn init(core: Core, flags: Self::Flags) -> (Self, Task<Self::Message>) {
+impl App {
+    pub fn new(flags: system_theme::InitialTheme) -> Self {
+        let (tx, rx) = mpsc::channel();
         let monitor_dirty = Arc::new(AtomicBool::new(false));
         let mut monitor = None;
         if std::env::var_os("UDEV_RULE_GENERATOR_GUI_NO_MONITOR").is_none() {
@@ -222,117 +231,138 @@ impl cosmic::Application for App {
             monitor = Some(udev_monitor);
         }
         let mut app = App {
-            core,
             state: State::new(),
             external: ExternalRules::new(None),
-            toasts: Toasts::new(Message::ToastClosed),
+            toasts: Vec::new(),
             dialog: None,
             page: None,
             rules_test: None,
             device_test: None,
             busy: false,
             busy_message: String::new(),
+            dark_theme: flags.dark,
             monitor,
             monitor_dirty,
             detecting: false,
             generation: 0,
             ticks: 0,
             watch_theme: flags.watch,
-            dark_theme: flags.dark,
             portal_preference: None,
+            tx,
+            rx,
         };
-        app.set_header_title(tr!(APP_NAME));
-        let title = app
-            .core
-            .main_window_id()
-            .map(|id| app.set_window_title(tr!(APP_NAME), id))
-            .unwrap_or_else(Task::none);
-        let mut tasks = vec![title, app.refresh(false, true), app.refresh_metadata()];
+        app.refresh(false, true);
+        app.refresh_metadata();
         if flags.watch {
-            tasks.push(cosmic::task::future(async {
-                Message::ThemePreference(system_theme::portal_preference().await)
-            }));
+            app.spawn_theme_check();
         }
         match std::env::var("UDEV_RULE_GENERATOR_GUI_OPEN").as_deref() {
-            Ok("hidden") => tasks.push(app.open_page(ContextPage::Hidden)),
-            Ok("installed") => tasks.push(app.open_page(ContextPage::Installed)),
-            Ok("test") => tasks.push(app.open_page(ContextPage::RulesTest)),
+            Ok("hidden") => app.open_page(ContextPage::Hidden),
+            Ok("installed") => app.open_page(ContextPage::Installed),
+            Ok("test") => app.open_page(ContextPage::RulesTest),
             _ => {}
         }
-        (app, Task::batch(tasks))
+        app
     }
 
-    fn header_end(&self) -> Vec<Element<'_, Self::Message>> {
-        vec![widget::button::icon(crate::views::icon_handle("open-menu-symbolic"))
-            .on_press(Message::ShowPage(ContextPage::Menu))
-            .into()]
-    }
-
-    fn view(&self) -> Element<'_, Self::Message> {
-        self.view_main_content()
-    }
-
-    fn footer(&self) -> Option<Element<'_, Self::Message>> {
-        self.view_footer()
-    }
-
-    fn dialog(&self) -> Option<Element<'_, Self::Message>> {
-        self.view_dialog()
-    }
-
-    fn context_drawer(&self) -> widget::ContextDrawer<'_, Self::Message> {
-        self.view_context_drawer()
-    }
-
-    fn on_escape(&mut self) -> Task<Self::Message> {
-        if self.dialog.is_some() {
-            self.dialog = None;
-        } else if self.page.is_some() {
-            return self.update(Message::CloseContext);
+    pub fn poll_messages(&mut self) -> bool {
+        let mut any = false;
+        while let Ok(message) = self.rx.try_recv() {
+            any = true;
+            self.update(message);
         }
-        Task::none()
+        any
     }
 
-    fn on_context_drawer(&mut self) -> Task<Self::Message> {
-        if !self.core.show_context() {
-            self.page = None;
-            self.device_test = None;
+    pub fn toast(&mut self, message: &str) {
+        self.toasts.push(Toast { text: message.to_string(), created: Instant::now() });
+        if self.toasts.len() > 4 {
+            let excess = self.toasts.len() - 4;
+            self.toasts.drain(..excess);
         }
-        Task::none()
     }
 
-    fn subscription(&self) -> cosmic::iced::Subscription<Self::Message> {
-        let mut subscriptions = vec![
-            cosmic::iced::time::every(Duration::from_millis(100)).map(|_| Message::Tick),
-        ];
-        if self.watch_theme {
-            subscriptions.push(
-                cosmic::iced::time::every(Duration::from_secs(5))
-                    .map(|_| Message::CheckTheme),
-            );
+    pub fn alert(&mut self, heading: &str, body: &str) {
+        self.busy = false;
+        self.dialog = Some(Dialog::Alert { heading: heading.to_string(), body: body.to_string() });
+    }
+
+    fn spawn_theme_check(&self) {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let preference = block_on(system_theme::portal_preference());
+            let _ = tx.send(Message::ThemePreference(preference));
+        });
+    }
+
+    fn sync_theme(&mut self) {
+        if !self.watch_theme {
+            return;
         }
-        cosmic::iced::Subscription::batch(subscriptions)
+        let Some(dark) = self.portal_preference.or_else(system_theme::local_preference) else {
+            return;
+        };
+        self.dark_theme = dark;
     }
 
-    fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
+    pub fn on_tick(&mut self) {
+        self.ticks = self.ticks.wrapping_add(1);
+        self.drain_device_test();
+        let now = Instant::now();
+        self.toasts.retain(|toast| now.duration_since(toast.created) < Duration::from_secs(4));
+        if self.monitor_dirty.swap(false, Ordering::SeqCst)
+            || (self.monitor.is_some() && self.ticks.is_multiple_of(50))
+        {
+            self.refresh(true, true);
+        }
+        if self.watch_theme && self.ticks.is_multiple_of(50) {
+            self.spawn_theme_check();
+        }
+    }
+
+    pub fn on_exit(&mut self) {
+        if let Some(monitor) = self.monitor.as_mut() {
+            monitor.stop();
+        }
+    }
+
+    fn drain_device_test(&mut self) {
+        let Some(test) = self.device_test.as_mut() else {
+            return;
+        };
+        let Some(receiver) = test.receiver.as_ref() else {
+            return;
+        };
+        loop {
+            match receiver.try_recv() {
+                Ok(line) => {
+                    if let Some(values) = line.strip_prefix(devtest::AXES_PREFIX) {
+                        test.axes = tr!("Ejes: {values}", "values" => values.to_string());
+                    } else {
+                        test.lines.push_back(line);
+                        while test.lines.len() > 250 {
+                            test.lines.pop_front();
+                        }
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    test.receiver = None;
+                    break;
+                }
+            }
+        }
+    }
+
+    pub fn update(&mut self, message: Message) {
         match message {
-            Message::Noop => {}
-            Message::Tick => return self.on_tick(),
-            Message::CheckTheme => return self.check_theme(),
             Message::ThemePreference(preference) => {
                 self.portal_preference = preference;
-                return self.sync_theme();
+                self.sync_theme();
             }
-            Message::Error(error) => {
-                self.busy = false;
-                self.dialog = Some(Dialog::Alert {
-                    heading: tr!("Error"),
-                    body: error,
-                });
-            }
-            Message::ToastClosed(id) => self.toasts.remove(id),
+            Message::Error(error) => self.alert(&tr!("Error"), &error),
             Message::Detected(generation, notify, detection, steam) => {
-                return self.on_detected(generation, notify, &detection, steam);
+                self.on_detected(generation, notify, &detection, steam);
             }
             Message::Metadata(data) => {
                 let (rules, available) = &*data;
@@ -376,8 +406,8 @@ impl cosmic::Application for App {
             Message::PresetToggled(id, active) => {
                 self.state.pending.presets.insert(id, active);
             }
-            Message::Apply => return self.apply_pending(),
-            Message::Applied(result) => return self.on_applied(&result),
+            Message::Apply => self.apply_pending(),
+            Message::Applied(result) => self.on_applied(&result),
             Message::SetIcon(id, icon) => {
                 let _ = self.state.store.set_icon(&id, &icon);
             }
@@ -391,8 +421,8 @@ impl cosmic::Application for App {
                 }
             }
             Message::DialogCancel => self.dialog = None,
-            Message::DialogConfirm => return self.confirm_dialog(),
-            Message::HideDone(result) => return self.on_hide_done(result),
+            Message::DialogConfirm => self.confirm_dialog(),
+            Message::HideDone(result) => self.on_hide_done(result),
             Message::ConnectionDone(result, connected) => match result {
                 Ok(()) => {
                     let text = if connected {
@@ -400,24 +430,24 @@ impl cosmic::Application for App {
                     } else {
                         tr!("Dispositivo conectado")
                     };
-                    return Task::batch([self.toast(&text), self.refresh(true, false)]);
+                    self.toast(&text);
+                    self.refresh(true, false);
                 }
                 Err(error) => {
-                    self.alert(&tr!("No se pudo cambiar la conexión del dispositivo"), &error)
+                    self.alert(&tr!("No se pudo cambiar la conexión del dispositivo"), &error);
                 }
             },
             Message::RuleRemoved(result) => match result {
                 Ok(result) => {
                     let _ = self.state.store.mark_inactive_by_filenames(&result.filenames);
-                    let mut tasks = Vec::new();
                     for filename in &result.filenames {
-                        tasks.push(self.toast(&tr!(
+                        let text = tr!(
                             "Regla eliminada: {filename}",
                             "filename" => filename.clone()
-                        )));
+                        );
+                        self.toast(&text);
                     }
-                    tasks.push(self.refresh_metadata());
-                    return Task::batch(tasks);
+                    self.refresh_metadata();
                 }
                 Err(error) => self.alert(&tr!("No se pudo eliminar la regla"), &error),
             },
@@ -427,20 +457,17 @@ impl cosmic::Application for App {
                     Ok(()) => {
                         let _ = self.state.store.clear_all();
                         self.state.pending = Pending::default();
-                        return Task::batch([
-                            self.toast(&tr!("Todos los datos fueron eliminados.")),
-                            self.refresh_metadata(),
-                            self.refresh(true, false),
-                        ]);
+                        self.toast(&tr!("Todos los datos fueron eliminados."));
+                        self.refresh_metadata();
+                        self.refresh(true, false);
                     }
                     Err(error) => {
-                        self.alert(&tr!("No se pudieron eliminar todos los datos"), &error)
+                        self.alert(&tr!("No se pudieron eliminar todos los datos"), &error);
                     }
                 }
             }
-            Message::ShowPage(page) => return self.open_page(page),
+            Message::ShowPage(page) => self.open_page(page),
             Message::CloseContext => {
-                self.core.set_show_context(false);
                 self.page = None;
                 self.device_test = None;
             }
@@ -452,28 +479,28 @@ impl cosmic::Application for App {
                     .map(|record| record.name)
                     .unwrap_or_default();
                 self.state.store.set_hidden(&id, false);
-                return self.toast(&tr!("Dispositivo desocultado: {name}", "name" => name));
+                let text = tr!("Dispositivo desocultado: {name}", "name" => name);
+                self.toast(&text);
             }
-            Message::ExportPick => return self.pick_export(),
-            Message::ImportPick => return self.pick_import(),
-            Message::PresetPick(id) => return self.pick_preset(id),
-            Message::ExportTo(path) => return self.export_backup(path),
-            Message::ImportTo(path) => return self.import_backup(path),
-            Message::PresetFile(id, path) => return self.preset_file(&id, path),
+            Message::ExportPick => self.pick_export(),
+            Message::ImportPick => self.pick_import(),
+            Message::PresetPick(id) => self.pick_preset(id),
+            Message::ExportTo(path) => self.export_backup(path),
+            Message::ImportTo(path) => self.import_backup(path),
+            Message::PresetFile(id, path) => self.preset_file(&id, path),
             Message::ExportDone(result) => {
                 self.busy = false;
                 match result {
                     Ok(filename) => {
-                        return Task::batch([
-                            self.toast(&tr!(
-                                "Copia de seguridad exportada: {filename}",
-                                "filename" => filename
-                            )),
-                            self.refresh_metadata(),
-                        ]);
+                        let text = tr!(
+                            "Copia de seguridad exportada: {filename}",
+                            "filename" => filename
+                        );
+                        self.toast(&text);
+                        self.refresh_metadata();
                     }
                     Err(error) => {
-                        self.alert(&tr!("No se pudo exportar la copia de seguridad"), &error)
+                        self.alert(&tr!("No se pudo exportar la copia de seguridad"), &error);
                     }
                 }
             }
@@ -482,166 +509,61 @@ impl cosmic::Application for App {
                 match result {
                     Ok((devices, aliases)) => {
                         self.state.store.load();
-                        return Task::batch([
-                            self.refresh_metadata(),
-                            self.refresh(true, false),
-                            self.toast(&tr!(
-                                "Datos importados: {devices} dispositivos y {aliases} alias. Ninguna regla fue activada.",
-                                "devices" => devices,
-                                "aliases" => aliases
-                            )),
-                        ]);
+                        self.refresh_metadata();
+                        self.refresh(true, false);
+                        let text = tr!(
+                            "Datos importados: {devices} dispositivos y {aliases} alias. Ninguna regla fue activada.",
+                            "devices" => devices,
+                            "aliases" => aliases
+                        );
+                        self.toast(&text);
                     }
                     Err(error) => {
-                        self.alert(&tr!("No se pudo importar la copia de seguridad"), &error)
+                        self.alert(&tr!("No se pudo importar la copia de seguridad"), &error);
                     }
                 }
             }
             Message::PresetInstalled(result) => match result {
                 Ok((title, count)) => {
                     self.external = ExternalRules::new(None);
-                    return Task::batch([
-                        self.toast(&tr!(
-                            "Reglas de {name} instaladas ({count} archivos).",
-                            "name" => title,
-                            "count" => count
-                        )),
-                        self.refresh_metadata(),
-                    ]);
+                    let text = tr!(
+                        "Reglas de {name} instaladas ({count} archivos).",
+                        "name" => title,
+                        "count" => count
+                    );
+                    self.toast(&text);
+                    self.refresh_metadata();
                 }
                 Err(error) => self.alert(&tr!("No se pudieron instalar las reglas"), &error),
             },
             Message::RulesTestDone(results) => self.rules_test = Some(results),
             Message::OpenDeviceTest(device) => self.open_device_test(&device),
         }
-        Task::none()
     }
 
-    fn on_app_exit(&mut self) -> Option<Self::Message> {
-        if let Some(monitor) = self.monitor.as_mut() {
-            monitor.stop();
-        }
-        None
-    }
-}
-
-impl App {
-    pub fn toast(&mut self, message: &str) -> Task<Message> {
-        self.toasts
-            .push(Toast::new(message.to_string()))
-            .map(cosmic::Action::App)
-    }
-
-    pub fn alert(&mut self, heading: &str, body: &str) {
-        self.busy = false;
-        self.dialog = Some(Dialog::Alert {
-            heading: heading.to_string(),
-            body: body.to_string(),
-        });
-    }
-
-    fn check_theme(&mut self) -> Task<Message> {
-        if !self.watch_theme {
-            return Task::none();
-        }
-        cosmic::task::future(async {
-            Message::ThemePreference(system_theme::portal_preference().await)
-        })
-    }
-
-    fn sync_theme(&mut self) -> Task<Message> {
-        if !self.watch_theme {
-            return Task::none();
-        }
-        let Some(dark) = self
-            .portal_preference
-            .or_else(system_theme::local_preference)
-        else {
-            return Task::none();
-        };
-        if self.dark_theme == dark {
-            return Task::none();
-        }
-        self.dark_theme = dark;
-        cosmic::command::set_theme::<Message>(if dark {
-            cosmic::Theme::dark()
-        } else {
-            cosmic::Theme::light()
-        })
-    }
-
-    fn on_tick(&mut self) -> Task<Message> {
-        self.ticks = self.ticks.wrapping_add(1);
-        self.drain_device_test();
-        let mut tasks = Vec::new();
-        if self.monitor_dirty.swap(false, Ordering::SeqCst)
-            || (self.monitor.is_some() && self.ticks.is_multiple_of(50))
-        {
-            tasks.push(self.refresh(true, true));
-        }
-        Task::batch(tasks)
-    }
-
-    fn drain_device_test(&mut self) {
-        let Some(test) = self.device_test.as_mut() else {
-            return;
-        };
-        let Some(receiver) = test.receiver.as_ref() else {
-            return;
-        };
-        loop {
-            match receiver.try_recv() {
-                Ok(line) => {
-                    if let Some(values) = line.strip_prefix(devtest::AXES_PREFIX) {
-                        test.axes = tr!("Ejes: {values}", "values" => values.to_string());
-                    } else {
-                        test.lines.push_back(line);
-                        while test.lines.len() > 250 {
-                            test.lines.pop_front();
-                        }
-                    }
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    test.receiver = None;
-                    break;
-                }
-            }
-        }
-    }
-
-    // --- Detección ---
-
-    pub fn refresh(&mut self, silent: bool, notify: bool) -> Task<Message> {
+    pub fn refresh(&mut self, silent: bool, notify: bool) {
         if !silent && self.detecting {
-            return Task::none();
+            return;
         }
         self.generation += 1;
         self.detecting = true;
         let generation = self.generation;
         let host = host();
-        job(
+        spawn_job(
+            &self.tx,
             move || {
                 let detection = detect_state(&host);
                 let steam = steam_running(&host);
                 (detection, steam)
             },
-            move |(detection, steam)| {
-                Message::Detected(generation, notify, Arc::new(detection), steam)
-            },
-        )
+            move |(detection, steam)| Message::Detected(generation, notify, Arc::new(detection), steam),
+        );
     }
 
-    fn on_detected(
-        &mut self,
-        generation: u64,
-        notify: bool,
-        detection: &Detection,
-        steam: bool,
-    ) -> Task<Message> {
+    fn on_detected(&mut self, generation: u64, notify: bool, detection: &Detection, steam: bool) {
         self.detecting = false;
         if generation != self.generation {
-            return Task::none();
+            return;
         }
         let previous = self.state.connected.clone();
         let previous_keys: Vec<&str> = previous.iter().map(|d| d.key.as_str()).collect();
@@ -671,15 +593,16 @@ impl App {
                 notify_device(&device, false);
             }
         }
-        self.refresh_metadata()
+        self.refresh_metadata();
     }
 
-    pub fn refresh_metadata(&mut self) -> Task<Message> {
+    pub fn refresh_metadata(&mut self) {
         let host = host();
-        job(
+        spawn_job(
+            &self.tx,
             move || (list_installed_rules(&host), uinput_available(&host)),
             |data| Message::Metadata(Arc::new(data)),
-        )
+        );
     }
 
     fn apply_metadata(&mut self, rules: &[InstalledRule], available: bool) {
@@ -710,27 +633,23 @@ impl App {
         self.state.preset_counts = counts;
     }
 
-    // --- Paneles ---
-
-    fn open_page(&mut self, page: ContextPage) -> Task<Message> {
+    fn open_page(&mut self, page: ContextPage) {
         self.device_test = None;
-        let mut task = Task::none();
         match &page {
-            ContextPage::Installed => task = self.refresh_metadata(),
+            ContextPage::Installed => self.refresh_metadata(),
             ContextPage::RulesTest => {
                 self.rules_test = None;
-                task = self.run_rules_test();
+                self.run_rules_test();
             }
             _ => {}
         }
         self.page = Some(page);
-        self.core.set_show_context(true);
-        task
     }
 
-    fn run_rules_test(&mut self) -> Task<Message> {
+    fn run_rules_test(&mut self) {
         let host = host();
-        job(
+        spawn_job(
+            &self.tx,
             move || -> Vec<RulesTestResult> {
                 let mut results = Vec::new();
                 for device in detect_joysticks(&host) {
@@ -773,7 +692,7 @@ impl App {
                 results
             },
             |results| Message::RulesTestDone(Arc::new(results)),
-        )
+        );
     }
 
     fn open_device_test(&mut self, device: &Joystick) {
@@ -805,17 +724,14 @@ impl App {
         }
         self.device_test = Some(test);
         self.page = Some(ContextPage::DeviceTest);
-        self.core.set_show_context(true);
     }
 
-    // --- Diálogos ---
-
-    fn confirm_dialog(&mut self) -> Task<Message> {
+    fn confirm_dialog(&mut self) {
         let Some(dialog) = self.dialog.take() else {
-            return Task::none();
+            return;
         };
         match dialog {
-            Dialog::Alert { .. } => Task::none(),
+            Dialog::Alert { .. } => {}
             Dialog::Alias { id, name, input } => {
                 let text = input.trim().to_string();
                 let result = if text.is_empty() {
@@ -824,15 +740,15 @@ impl App {
                     self.state.store.set_alias(&id, &text)
                 };
                 match result {
-                    Ok(()) => self.toast(&tr!(
-                        "Alias guardado: {name} → {alias}",
-                        "name" => name,
-                        "alias" => text
-                    )),
-                    Err(error) => {
-                        self.alert(&tr!("No se pudo guardar el alias"), &error);
-                        Task::none()
+                    Ok(()) => {
+                        let message = tr!(
+                            "Alias guardado: {name} → {alias}",
+                            "name" => name,
+                            "alias" => text
+                        );
+                        self.toast(&message);
                     }
+                    Err(error) => self.alert(&tr!("No se pudo guardar el alias"), &error),
                 }
             }
             Dialog::Hide(record) => {
@@ -840,7 +756,8 @@ impl App {
                 let filename = record.filename.clone();
                 let remove = record.active && !filename.is_empty();
                 self.state.pending_hide = Some(*record);
-                job(
+                spawn_job(
+                    &self.tx,
                     move || -> Result<(), String> {
                         if remove {
                             remove_rule_files(&host, std::slice::from_ref(&filename))?;
@@ -848,33 +765,31 @@ impl App {
                         Ok(())
                     },
                     Message::HideDone,
-                )
+                );
             }
-            Dialog::Connection {
-                sysname,
-                authorized,
-                ..
-            } => {
+            Dialog::Connection { sysname, authorized, .. } => {
                 let host = host();
-                job(
+                spawn_job(
+                    &self.tx,
                     move || set_usb_connection(&host, &sysname, !authorized, "/sys/bus/usb/devices"),
                     move |result| Message::ConnectionDone(result, authorized),
-                )
+                );
             }
             Dialog::RemoveRule(rule) => {
                 let host = host();
-                job(
+                spawn_job(
+                    &self.tx,
                     move || remove_rule_files(&host, std::slice::from_ref(&rule.filename)),
                     Message::RuleRemoved,
-                )
+                );
             }
             Dialog::ClearAll => self.clear_all(),
         }
     }
 
-    fn on_hide_done(&mut self, result: Result<(), String>) -> Task<Message> {
+    fn on_hide_done(&mut self, result: Result<(), String>) {
         let Some(record) = self.state.pending_hide.take() else {
-            return Task::none();
+            return;
         };
         match result {
             Ok(()) => {
@@ -886,28 +801,27 @@ impl App {
                     .state
                     .store
                     .mark_inactive_by_filenames(std::slice::from_ref(&record.filename));
-                Task::batch([
-                    self.toast(&tr!("Dispositivo oculto: {name}", "name" => record.name.clone())),
-                    self.refresh_metadata(),
-                ])
+                let message = tr!("Dispositivo oculto: {name}", "name" => record.name.clone());
+                self.toast(&message);
+                self.refresh_metadata();
             }
             Err(error) => {
                 self.alert(&tr!("No se pudo ocultar el dispositivo"), &error);
-                Task::none()
             }
         }
     }
 
-    fn clear_all(&mut self) -> Task<Message> {
+    fn clear_all(&mut self) {
         if self.busy {
-            return Task::none();
+            return;
         }
         let host = host();
         let records = self.state.store.devices();
         let installed = self.state.installed.clone();
         self.busy = true;
         self.busy_message = tr!("Eliminando todos los datos…");
-        job(
+        spawn_job(
+            &self.tx,
             move || -> Result<(), String> {
                 let filenames: Vec<String> = installed
                     .iter()
@@ -943,14 +857,12 @@ impl App {
                 Ok(())
             },
             Message::ClearDone,
-        )
+        );
     }
 
-    // --- Aplicar cambios ---
-
-    fn apply_pending(&mut self) -> Task<Message> {
+    fn apply_pending(&mut self) {
         if self.busy || !self.state.has_pending() {
-            return Task::none();
+            return;
         }
         let preparing = self.state.pending.presets.values().any(|desired| *desired);
         self.busy = true;
@@ -964,13 +876,14 @@ impl App {
         let pending = self.state.pending.clone();
         let connected = self.state.connected.clone();
         let hid = self.state.hid.clone();
-        job(
+        spawn_job(
+            &self.tx,
             move || compute_apply_plan(&host, &store, &pending, &connected, &hid),
             |result| Message::Applied(Arc::new(result)),
-        )
+        );
     }
 
-    fn on_applied(&mut self, result: &Result<ApplyPlan, String>) -> Task<Message> {
+    fn on_applied(&mut self, result: &Result<ApplyPlan, String>) {
         self.busy = false;
         match result {
             Ok(plan) => {
@@ -987,20 +900,17 @@ impl App {
                         .set_ignored(device_id, *ignored, Some(joystick), driver);
                 }
                 self.state.pending = Pending::default();
-                Task::batch([
-                    self.toast(&plan.message),
-                    self.refresh_metadata(),
-                    self.refresh(true, false),
-                ])
+                let message = plan.message.clone();
+                self.toast(&message);
+                self.refresh_metadata();
+                self.refresh(true, false);
             }
             Err(error) => {
                 self.alert(&tr!("No se pudieron aplicar los cambios"), error);
-                self.refresh_metadata()
+                self.refresh_metadata();
             }
         }
     }
-
-    // --- Archivos ---
 
     fn backup_filter() -> FileFilter {
         FileFilter::new(&tr!("Copias de seguridad (.tar.gz)"))
@@ -1008,76 +918,115 @@ impl App {
             .glob("*.tgz")
     }
 
-    fn pick_export(&mut self) -> Task<Message> {
+    fn pick_export(&mut self) {
         if self.busy {
-            return Task::none();
+            return;
         }
         let date = udev_rule_generator_core::pycompat::now_iso();
         let date = date.get(..10).unwrap_or("backup").to_string();
-        cosmic::task::future(async move {
-            let dialog = file_chooser::save::Dialog::new()
-                .title(tr!("Exportar copia de seguridad"))
-                .accept_label(tr!("Exportar"))
-                .file_name(format!("udev-rule-generator-backup-{date}.tar.gz"))
-                .filter(Self::backup_filter());
-            match dialog.save_file().await {
-                Ok(response) => match response.url().and_then(|url| url.to_file_path().ok()) {
-                    Some(path) => Message::ExportTo(path),
-                    None => Message::Noop,
-                },
-                Err(file_chooser::Error::Cancelled) => Message::Noop,
-                Err(error) => Message::Error(error.to_string()),
+        let tx = self.tx.clone();
+        let title = tr!("Exportar copia de seguridad");
+        let accept = tr!("Exportar");
+        std::thread::spawn(move || {
+            let filter = Self::backup_filter();
+            let backup_name = format!("udev-rule-generator-backup-{date}.tar.gz");
+            let future = async move {
+                let request = SaveFileRequest::default()
+                    .title(title.as_str())
+                    .accept_label(accept.as_str())
+                    .current_name(backup_name.as_str())
+                    .filter(filter)
+                    .modal(true);
+                let request = request.send().await?;
+                let selected = request.response()?;
+                let uri = selected.uris().first().ok_or(ashpd::Error::NoResponse)?;
+                uri_to_path(uri.as_str()).ok_or(ashpd::Error::NoResponse)
+            };
+            match block_on(future) {
+                Ok(path) => {
+                    let _ = tx.send(Message::ExportTo(path));
+                }
+                Err(error) => {
+                    if !is_cancelled(&error) {
+                        let _ = tx.send(Message::Error(error.to_string()));
+                    }
+                }
             }
-        })
+        });
     }
 
-    fn pick_import(&mut self) -> Task<Message> {
+    fn pick_import(&mut self) {
         if self.busy {
-            return Task::none();
+            return;
         }
-        cosmic::task::future(async move {
-            let dialog = file_chooser::open::Dialog::new()
-                .title(tr!("Importar copia de seguridad"))
-                .accept_label(tr!("Importar"))
-                .filter(Self::backup_filter());
-            match dialog.open_file().await {
-                Ok(response) => match response.url().to_file_path() {
-                    Ok(path) => Message::ImportTo(path),
-                    Err(()) => Message::Noop,
-                },
-                Err(file_chooser::Error::Cancelled) => Message::Noop,
-                Err(error) => Message::Error(error.to_string()),
+        let tx = self.tx.clone();
+        let title = tr!("Importar copia de seguridad");
+        let accept = tr!("Importar");
+        std::thread::spawn(move || {
+            let filter = Self::backup_filter();
+            let future = async move {
+                let request = OpenFileRequest::default()
+                    .title(title.as_str())
+                    .accept_label(accept.as_str())
+                    .filter(filter)
+                    .modal(true);
+                let request = request.send().await?;
+                let selected = request.response()?;
+                let uri = selected.uris().first().ok_or(ashpd::Error::NoResponse)?;
+                uri_to_path(uri.as_str()).ok_or(ashpd::Error::NoResponse)
+            };
+            match block_on(future) {
+                Ok(path) => {
+                    let _ = tx.send(Message::ImportTo(path));
+                }
+                Err(error) => {
+                    if !is_cancelled(&error) {
+                        let _ = tx.send(Message::Error(error.to_string()));
+                    }
+                }
             }
-        })
+        });
     }
 
-    fn pick_preset(&mut self, preset_id: String) -> Task<Message> {
+    fn pick_preset(&mut self, preset_id: String) {
         let preset = preset_by_id(&preset_id);
-        cosmic::task::future(async move {
+        let tx = self.tx.clone();
+        let title = tr!("Elegir reglas de {name}", "name" => preset.title.clone());
+        std::thread::spawn(move || {
             let filter = FileFilter::new(&tr!("Archivos ZIP y TAR.GZ"))
                 .glob("*.zip")
                 .glob("*.tar.gz")
                 .glob("*.tgz");
-            let dialog = file_chooser::open::Dialog::new()
-                .title(tr!("Elegir reglas de {name}", "name" => preset.title.clone()))
-                .filter(filter);
-            match dialog.open_file().await {
-                Ok(response) => match response.url().to_file_path() {
-                    Ok(path) => Message::PresetFile(preset_id, path),
-                    Err(()) => Message::Noop,
-                },
-                Err(file_chooser::Error::Cancelled) => Message::Noop,
-                Err(error) => Message::Error(error.to_string()),
+            let future = async move {
+                let request = OpenFileRequest::default()
+                    .title(title.as_str())
+                    .filter(filter)
+                    .modal(true);
+                let request = request.send().await?;
+                let selected = request.response()?;
+                let uri = selected.uris().first().ok_or(ashpd::Error::NoResponse)?;
+                uri_to_path(uri.as_str()).ok_or(ashpd::Error::NoResponse)
+            };
+            match block_on(future) {
+                Ok(path) => {
+                    let _ = tx.send(Message::PresetFile(preset_id, path));
+                }
+                Err(error) => {
+                    if !is_cancelled(&error) {
+                        let _ = tx.send(Message::Error(error.to_string()));
+                    }
+                }
             }
-        })
+        });
     }
 
-    fn export_backup(&mut self, path: PathBuf) -> Task<Message> {
+    fn export_backup(&mut self, path: PathBuf) {
         self.busy = true;
         self.busy_message = tr!("Exportando copia de seguridad…");
         let host = host();
         let mut store = self.state.store.clone();
-        job(
+        spawn_job(
+            &self.tx,
             move || -> Result<String, String> {
                 let (data, _info) = create_backup(&host, &mut store).map_err(|error| error.0)?;
                 std::fs::write(&path, data).map_err(|error| error.to_string())?;
@@ -1087,25 +1036,26 @@ impl App {
                     .unwrap_or_default())
             },
             Message::ExportDone,
-        )
+        );
     }
 
-    fn import_backup(&mut self, path: PathBuf) -> Task<Message> {
+    fn import_backup(&mut self, path: PathBuf) {
         self.busy = true;
         self.busy_message = tr!("Importando copia de seguridad…");
         let host = host();
         let mut store = self.state.store.clone();
-        job(
+        spawn_job(
+            &self.tx,
             move || -> Result<(usize, usize), String> {
                 let data = std::fs::read(&path).map_err(|error| error.to_string())?;
                 let result = import_backup(&host, &mut store, &data).map_err(|error| error.0)?;
                 Ok((result.devices, result.aliases))
             },
             Message::ImportDone,
-        )
+        );
     }
 
-    fn preset_file(&mut self, preset_id: &str, path: PathBuf) -> Task<Message> {
+    fn preset_file(&mut self, preset_id: &str, path: PathBuf) {
         let preset = preset_by_id(preset_id);
         let filename = path
             .file_name()
@@ -1119,27 +1069,33 @@ impl App {
                     "name" => preset.title.clone()
                 ),
             );
-            return Task::none();
+            return;
         }
-        let toast = self.toast(&tr!(
+        let toast = tr!(
             "Instalando reglas de {name}…",
             "name" => preset.title.clone()
-        ));
+        );
+        self.toast(&toast);
         let host = host();
-        Task::batch([
-            toast,
-            job(
-                move || install_preset_zip(&host, &preset, &path),
-                Message::PresetInstalled,
-            ),
-        ])
+        spawn_job(
+            &self.tx,
+            move || install_preset_zip(&host, &preset, &path),
+            Message::PresetInstalled,
+        );
     }
+}
+
+fn is_cancelled(error: &ashpd::Error) -> bool {
+    matches!(
+        error,
+        ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled)
+    )
 }
 
 fn install_preset_zip(
     host: &Host,
     preset: &Preset,
-    path: &std::path::Path,
+    path: &Path,
 ) -> Result<(String, usize), String> {
     let data = std::fs::read(path).map_err(|error| error.to_string())?;
     if !archive_matches_preset(&data, preset) {

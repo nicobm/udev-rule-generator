@@ -1,5 +1,0 @@
-# smithay-client-toolkit checks for `xkbcommon` in its build.rs.
-# Make that check a no-op so neither pkg-config nor libxkbcommon development
-# files are required; src/gui/build.rs links against libxkbcommon.so.0 instead.
-[env]
-PKG_CONFIG = { value = "/bin/echo", force = true }

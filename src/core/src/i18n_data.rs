@@ -505,7 +505,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Volver a habilitar y recuperar el nodo js", "Re-enable and recover the js node"),
     ("Xbox", "Xbox"),
     ("Ya había una instancia abierta; se le pidió que se muestre.", "Another instance was already open; it was asked to come to the front."),
-    ("abre la interfaz gráfica COSMIC", "open the COSMIC graphical interface"),
+    ("abre la interfaz gráfica", "open the graphical interface"),
     ("acción a aplicar con --device", "action to apply with --device"),
     ("activa", "active"),
     ("activa la regla guardada de un dispositivo", "enable the saved rule for a device"),
