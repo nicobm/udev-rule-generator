@@ -3,70 +3,30 @@
 ## Unreleased
 
 - Replaces the `libcosmic`/iced GUI with a pure-Rust Wayland client
-  (`wayland-client`, `calloop`, `tiny-skia`, `resvg`, `ab_glyph`, `wayland-keyboard`).
-  Removes `libcosmic`, `iced`, `winit`, `smithay-client-toolkit`, `xkbcommon`
-  and `xkbcommon-dl`; the GUI no longer links or loads `libxkbcommon` and has
-  no vendored crates. Views, toasts, dialogs, keyboard shortcuts, file
-  dialogs, notifications and theme watching are preserved.
-- Detects `no_new_privs` and non-setuid `pkexec` before invoking polkit, and
-  explains how to launch the application from a normal desktop session when
-  pkexec cannot be trusted.
-- Restores the embedded gamepad and cool-face icons instead of relying on
-  icon-theme names that may be missing on non-GNOME desktops.
-- Falls back to the installed desktop icon theme (for example Adwaita or
-  Breeze) when the COSMIC icon theme is unavailable, restoring the header,
-  window-control, and action icons on LXQt and other desktops.
-- Replaces the external `curl` downloader with a Rust HTTP client
-  (`ureq` + `rustls-pure`) and replaces `notify-send` with D-Bus notifications
-  using `zbus`.
-- Adds the missing edit-alias and hide-device actions to connected and ignored
-  device rows, persisting hidden records for devices without a saved rule.
-- Removes the fixed 720px content width so the device list and panels expand
-  with the application window when it is resized.
-- Downloads missing optional preset ZIPs on demand from the three pinned
-  upstream URLs when they are enabled from the GUI or CLI, validates them, and
-  keeps pending switches unchanged if applying fails.
-- Enforces a Wayland-only GUI and enables the `libcosmic` `wgpu` renderer:
-  Vulkan is preferred and falls back to OpenGL/GLES. The GUI refuses to start
-  without `WAYLAND_DISPLAY` or `WAYLAND_SOCKET`, and GUI startup errors are
-  reported instead of silently ignored.
-- Adds a rootless `udev-rule-generator install` subcommand that installs both
-  binaries, the `.desktop` launcher, icons, and metainfo under `~/.local`
-  without `sudo`. Preset ZIPs are now also discovered in the XDG user data
-  directory.
-- Follows the system light/dark color scheme on non-COSMIC desktops instead of
-  defaulting to the dark COSMIC theme. Theme changes are detected from the XDG
-  desktop portal, LXQt palette settings, and GTK/KDE configuration.
-- Replaces the GTK4/libadwaita GUI with a COSMIC (`libcosmic`/iced)
-  interface written in Rust, split into app, logic, views, and devtest
-  modules. The GUI crate forbids unsafe code.
-- Removes the sandboxed distribution and all host-bridging code. The
-  application now runs natively, executes system commands directly, and
-  accesses local files without an indirection layer.
-- Drops the direct `libc` dependency and replaces `unsafe` calls with safe
-  Rust for timestamps, error text, effective UID lookup, and udev monitor
-  polling.
-- Moves the whole application under `src/`: `core` (formerly
-  `udev_rule_generator`), `gui`, `tools`, and `tests`. `docs` stays at the
-  repository root. Development tools, tests, and documentation use the new
-  layout.
-- Detects an in-kernel `uinput` by checking `/dev/uinput` and
-  `/dev/input/uinput` in addition to `/sys/module` and `/proc/modules`. This
-  fixes the red **steam-devices** warning on systems built with
-  `CONFIG_INPUT_UINPUT=y`, where the module never appears in the module lists.
-- Bumps the backup format to version 2. Every archive now records its creation
-  date, application version, and supported metadata features. Import rejects
-  archives that cannot restore aliases, icons, colors, and custom order instead
-  of silently falling back to defaults.
-- Runs privileged operations through a static helper instead of building
-  `sh -c` scripts at runtime. The helper only receives validated actions
-  (install/remove rules, HID bind/unbind, USB rebind) and is executed once
-  with `pkexec`.
-- Centralizes external command execution in `Host`, so the privilege module
-  no longer calls `subprocess` directly.
-- Wraps long udev ID patterns in `known.py` so heuristic scanners do not
-  mistake them for obfuscated strings.
-- Adds `SECURITY.md` and updates the authentication documentation.
+  (`wayland-client` with the pure-Rust `rs` backend, `calloop`, `tiny-skia`,
+  `resvg`, `ab_glyph`, `fontdb`, `wayland-keyboard`/`wkb`). This removes
+  `libcosmic`, `iced`, `winit`, `smithay-client-toolkit`, `wgpu`, Vulkan,
+  OpenGL/EGL, `xkbcommon` and `xkbcommon-dl`; the binary links only `libc`,
+  `libm`, `libgcc_s` and `ld-linux`, with no vendored crates and no
+  `libwayland-client`/`libxkbcommon`.
+- Makes `udev-rule-generator-core` dependency-free by implementing ordered
+  maps, JSON, SHA-1/SHA-256, NFD folding, validation, CRC-32, DEFLATE/GZIP,
+  TAR and ZIP on top of `std`.
+- Removes avoidable external processes: USB sysfs discovery now reads sysfs
+  directly instead of `sh -c`, Steam detection reads `/proc/*/comm` instead of
+  `pgrep`, and privileged sysfs writes use the validated Rust helper action
+  `--helper-write-sysfs` instead of `pkexec sh -c`.
+- Disables the `memmap` feature of `fontdb`, dropping `memmap2` from the
+  active tree and lockfile. `fontconfig` parsing remains pure Rust
+  (`fontconfig-parser`), not `libfontconfig`.
+- Keeps `udevadm`, `pkexec`, optional `lsusb`/`restorecon`/`stdbuf` and the
+  polkit helper, with the remaining non-Rust dependencies and high-effort
+  removal plan documented in `docs/port/DEPENDENCIES.md`.
+- Notifications use D-Bus through `zbus`; preset archives are chosen as local
+  files and the app has no runtime network access.
+- Adds headless Rust tests for rendering the embedded SVG icons and the BGRA
+  software framebuffer, and fixes Clippy warnings so
+  `cargo clippy --workspace --all-targets -- -D warnings` is clean.
 
 ## 1.19.0 - 2026-12-03
 

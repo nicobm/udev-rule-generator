@@ -125,7 +125,6 @@ fn font_from_face(db: &fontdb::Database, id: fontdb::ID) -> Option<FontArc> {
     let face = db.face(id)?;
     let bytes: Vec<u8> = match &face.source {
         fontdb::Source::File(path) => fs::read(path).ok()?,
-        fontdb::Source::SharedFile(path, _) => fs::read(path).ok()?,
         fontdb::Source::Binary(data) => data.as_ref().as_ref().to_vec(),
     };
     FontArc::try_from_vec(bytes).ok()
@@ -138,10 +137,10 @@ fn load_font(db: &fontdb::Database, family: fontdb::Family<'_>, weight: fontdb::
         stretch: fontdb::Stretch::Normal,
         style: fontdb::Style::Normal,
     };
-    if let Some(id) = db.query(&query) {
-        if let Some(font) = font_from_face(db, id) {
-            return Some(font);
-        }
+    if let Some(id) = db.query(&query)
+        && let Some(font) = font_from_face(db, id)
+    {
+        return Some(font);
     }
     for face in db.faces() {
         if let Some(font) = font_from_face(db, face.id) {
@@ -194,6 +193,13 @@ fn icon_bytes(name: &str) -> Option<&'static [u8]> {
         "user-trash-symbolic" => icon!("user-trash-symbolic"),
         _ => None,
     }
+}
+
+#[derive(Clone, Copy)]
+enum FontStyle {
+    Regular,
+    Bold,
+    Mono,
 }
 
 pub struct Gfx {
@@ -281,8 +287,7 @@ impl Gfx {
             return;
         }
         if let Some(path) = Self::round_path(rect, radius) {
-            let mut stroke = Stroke::default();
-            stroke.width = width;
+            let stroke = Stroke { width, ..Default::default() };
             self.pixmap.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);
         }
     }
@@ -298,8 +303,7 @@ impl Gfx {
         pb.move_to(x1, y1);
         pb.line_to(x2, y2);
         if let Some(path) = pb.finish() {
-            let mut stroke = Stroke::default();
-            stroke.width = width;
+            let stroke = Stroke { width, ..Default::default() };
             self.pixmap.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);
         }
     }
@@ -393,18 +397,24 @@ impl Gfx {
     }
 
     pub fn draw_text(&mut self, x: f32, baseline: f32, text: &str, size: f32, color: Col, bold: bool) {
-        self.draw_text_with(x, baseline, text, size, color, bold, false);
+        let style = if bold { FontStyle::Bold } else { FontStyle::Regular };
+        self.draw_text_with(x, baseline, text, size, color, style);
     }
 
     pub fn draw_mono(&mut self, x: f32, baseline: f32, text: &str, size: f32, color: Col) {
-        self.draw_text_with(x, baseline, text, size, color, false, true);
+        self.draw_text_with(x, baseline, text, size, color, FontStyle::Mono);
     }
 
-    fn draw_text_with(&mut self, x: f32, baseline: f32, text: &str, size: f32, color: Col, bold: bool, mono: bool) {
+    fn draw_text_with(&mut self, x: f32, baseline: f32, text: &str, size: f32, color: Col, style: FontStyle) {
         if color.3 == 0 || text.is_empty() {
             return;
         }
-        let Some(font) = self.font(bold, mono).cloned() else {
+        let Some(font) = self.font(
+            matches!(style, FontStyle::Bold),
+            matches!(style, FontStyle::Mono),
+        )
+        .cloned()
+        else {
             return;
         };
         let scaled = font.as_scaled(PxScale::from(size));
@@ -504,7 +514,7 @@ impl Gfx {
 
     pub fn take_bgra(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.pixmap.data().len());
-        for px in self.pixmap.data().chunks_exact(4) {
+        for px in self.pixmap.data().as_chunks::<4>().0 {
             out.push(px[2]);
             out.push(px[1]);
             out.push(px[0]);
@@ -563,9 +573,34 @@ fn render_icon_mask(name: &str, size: u32) -> Option<Vec<u8>> {
     let scale_y = size as f32 / src_size.height().max(1.0);
     resvg::render(&tree, Transform::from_scale(scale_x, scale_y), &mut pixmap.as_mut());
     let mut out = Vec::with_capacity((size * size) as usize);
-    for px in pixmap.data().chunks_exact(4) {
+    for px in pixmap.data().as_chunks::<4>().0 {
         // The source icons are a single dark fill; keep their alpha only.
         out.push(px[3]);
     }
     Some(out)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_embedded_svg_icon_without_display() {
+        let mask = render_icon_mask("gamepad-symbolic", 32).expect("icon mask");
+        assert_eq!(mask.len(), 32 * 32);
+        assert!(mask.iter().any(|alpha| *alpha > 0));
+    }
+
+    #[test]
+    fn software_pixmap_produces_bgra_frame() {
+        let mut gfx = Gfx::new(8, 8).expect("pixmap");
+        gfx.clear(Col::rgb(0x12, 0x34, 0x56));
+        gfx.fill_round_rect(Rect::new(1.0, 1.0, 6.0, 6.0), Col::WHITE, 2.0);
+        let frame = gfx.take_bgra();
+        assert_eq!(frame.len(), 8 * 8 * 4);
+        assert_eq!(&frame[..4], &[0x56, 0x34, 0x12, 0xff]);
+        let center = (4 * 8 + 4) * 4;
+        assert_eq!(&frame[center..center + 4], &[0xff, 0xff, 0xff, 0xff]);
+    }
 }

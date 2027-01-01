@@ -181,10 +181,10 @@ impl Gui {
             | Some(ComposeState::Cancelled) => None,
             None => wkb.key_char(evdev),
         };
-        if let Some(ch) = ch {
-            if !ch.is_control() {
-                self.ui.push_key(UiKey::Char(ch));
-            }
+        if let Some(ch) = ch
+            && !ch.is_control()
+        {
+            self.ui.push_key(UiKey::Char(ch));
         }
         if named != NamedKey::Unnamed {
             self.ui.push_key(UiKey::Named(named));
@@ -209,14 +209,13 @@ impl Gui {
             } else {
                 None
             };
-            if now.duration_since(pressed_at) >= delay {
-                if let Some(interval) = rate_interval {
-                    if now >= next_repeat {
-                        self.process_key(evdev);
-                        let next = now + interval;
-                        self.held_key = Some((evdev, pressed_at, next));
-                    }
-                }
+            if now.duration_since(pressed_at) >= delay
+                && let Some(interval) = rate_interval
+                && now >= next_repeat
+            {
+                self.process_key(evdev);
+                let next = now + interval;
+                self.held_key = Some((evdev, pressed_at, next));
             }
         }
         if changed && !self.dirty {
@@ -225,10 +224,10 @@ impl Gui {
         if self.dirty {
             self.render_frame(qh);
         }
-        if !self.running {
-            if let Some(signal) = &self.signal {
-                signal.stop();
-            }
+        if !self.running
+            && let Some(signal) = &self.signal
+        {
+            signal.stop();
         }
     }
 }
@@ -461,27 +460,29 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Gui {
                 state.ui.set_pointer(-1.0, -1.0);
                 state.dirty = true;
             }
-            wl_pointer::Event::Button { serial, button, state: button_state, .. } => {
-                if button == BTN_LEFT {
-                    if let WEnum::Value(wl_pointer::ButtonState::Pressed) = button_state {
-                        let (x, y) = state.ui.pointer;
-                        let width = state.width as f32;
-                        let controls_left = width - 16.0 - 34.0 - 4.0 - 34.0;
-                        if y >= 0.0 && y < 44.0 && x < controls_left {
-                            if let (Some(toplevel), Some(seat)) = (&state.toplevel, &state.seat) {
-                                toplevel._move(seat, serial);
-                            }
-                        }
-                        state.ui.pointer_press(x as f64, y as f64);
-                        state.dirty = true;
-                    }
+            wl_pointer::Event::Button { serial, button, state: button_state, .. }
+                if button == BTN_LEFT
+                    && let WEnum::Value(wl_pointer::ButtonState::Pressed) = button_state =>
+            {
+                let (x, y) = state.ui.pointer;
+                let width = state.width as f32;
+                let controls_left = width - 16.0 - 34.0 - 4.0 - 34.0;
+                if (0.0..44.0).contains(&y)
+                    && x < controls_left
+                    && let (Some(toplevel), Some(seat)) = (&state.toplevel, &state.seat)
+                {
+                    toplevel._move(seat, serial);
                 }
+                state.ui.pointer_press(x as f64, y as f64);
+                state.dirty = true;
             }
-            wl_pointer::Event::Axis { axis, value, .. } => {
-                if axis == WEnum::Value(wl_pointer::Axis::VerticalScroll) {
-                    state.ui.add_scroll(value as f32);
-                    state.dirty = true;
-                }
+            wl_pointer::Event::Axis {
+                axis: WEnum::Value(wl_pointer::Axis::VerticalScroll),
+                value,
+                ..
+            } => {
+                state.ui.add_scroll(value as f32);
+                state.dirty = true;
             }
             _ => {}
         }
@@ -532,12 +533,11 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Gui {
                         state.held_key = Some((evdev, now, next));
                         state.process_key(evdev);
                     }
-                } else if let WEnum::Value(wl_keyboard::KeyState::Released) = key_state {
-                    if let Some((held, _, _)) = state.held_key {
-                        if held == key.saturating_sub(8) {
-                            state.held_key = None;
-                        }
-                    }
+                } else if let WEnum::Value(wl_keyboard::KeyState::Released) = key_state
+                    && let Some((held, _, _)) = state.held_key
+                    && held == key.saturating_sub(8)
+                {
+                    state.held_key = None;
                 }
             }
             wl_keyboard::Event::Modifiers {

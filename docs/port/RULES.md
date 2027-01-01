@@ -3,8 +3,8 @@
 Correcciones y acuerdos que cada unidad nueva debe respetar.
 
 1. Los textos visibles se copian exactamente del original en español; el
-   inglés sale de `agent_tools/i18n-es-en.json` (`gen_i18n.py`). No se
-   inventan cadenas nuevas.
+   inglés sale de `tools/i18n-es-en.json` mediante `gen-i18n`
+   (`tools/src/bin/gen_i18n.rs`). No se inventan cadenas nuevas.
 2. La CLI mantiene los códigos de salida de Python: `0` correcto, `1` error de
    ejecución (mensaje `error: …` en stderr), `2` error de argumentos (uso +
    `udev-rule-generator: error: …`), `130` cancelado con Ctrl+C.

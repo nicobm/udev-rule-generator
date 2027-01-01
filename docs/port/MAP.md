@@ -1,7 +1,9 @@
 # Mapa del port a Rust
 
-Estado: **completo**. La app nativa es el workspace de `src/`. La implementación
-Python se retiró; quedan `build.py` y `agent_tools/` (tests, goldens y tools).
+Estado: **completo**. La app nativa es el workspace de `src/` (solo Rust).
+La implementación Python y los scripts de prueba antiguos se retiraron; la
+tabla i18n y su generador viven en `tools/` (`i18n-es-en.json` y
+`tools/src/bin/gen_i18n.rs`).
 
 ## Unidades
 
@@ -19,14 +21,15 @@ Python se retiró; quedan `build.py` y `agent_tools/` (tests, goldens y tools).
 | backup (.tar.gz export/import) | `src/core/src/backup.rs` | hecho | tests Rust, diferencial export/import |
 | power (authorized / port disable) | `src/core/src/power.rs` | hecho | tests Rust |
 | monitor (udevadm monitor) | `src/core/src/monitor.rs` | hecho | tests Rust |
-| GUI (ventana, tarjetas, presets, diálogos) | `src/gui/src/*.rs` | hecho | arranque manual + `cargo test` |
+| GUI (ventana, tarjetas, presets, diálogos) | `src/gui/src/*.rs` | hecho | arranque Wayland + tests headless de SVG/framebuffer + `cargo test` |
 
 ## Verificación
 
-- `cargo test --workspace` — 83 tests (69 core + 14 GUI).
+- `cargo test --workspace` — 87 tests (72 core + 15 GUI).
 - `cargo clippy --workspace --all-targets -- -D warnings`.
-- `cargo fmt --all -- --check`.
-- `agent_tools/tests/` conserva la suite original como referencia.
+- `cargo build --release --workspace`.
+- `cargo fmt` no está instalado en el entorno de verificación.
+- `docs/port/DEPENDENCIES.md` registra la auditoría de dependencias no-Rust.
 
 ## Fuera de alcance
 

@@ -7,6 +7,11 @@ fn main() {
             &arguments[1..],
         ));
     }
+    if arguments.first().map(String::as_str) == Some("--helper-write-sysfs") {
+        std::process::exit(
+            udev_rule_generator_core::privileged::helper_write_sysfs_main(&arguments[1..]),
+        );
+    }
     std::process::exit(match udev_rule_generator_gui::run() {
         Ok(code) => code,
         Err(message) => {

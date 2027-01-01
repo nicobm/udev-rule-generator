@@ -12,26 +12,38 @@ qué se ejecuta y con qué garantías.
   directamente cuando la aplicación ya corre como root.
 - Recarga udev con `udevadm control --reload-rules` y sus `trigger`.
 
-El único acceso a red es la descarga bajo demanda de los tres ZIP opcionales de
-presets desde URLs HTTPS fijadas (`steam-devices`, `game-devices-udev` y
-`udev-joystick-blacklist`); la descarga se valida antes de usarse. No descarga
-ni ejecuta otro código remoto. La aplicación se ejecuta de forma nativa, sin
-sandbox, y no reenvía comandos a otro entorno.
+Los paquetes de reglas externos (`.zip`/`.tar.gz`) se eligen como archivos
+locales en la GUI; la aplicación no accede a la red ni descarga código remoto.
+La aplicación se ejecuta de forma nativa, sin sandbox, y no reenvía comandos a
+otro entorno.
 
 ## Ejecución de comandos
 
-Todos los comandos externos se lanzan con una lista de argumentos, sin
-`shell=True` y sin `os.system`. `udevadm`, `restorecon`, `chmod` y `pkexec`
-reciben argumentos fijos o valores que antes se validan con expresiones
-regulares y listas blancas (`VID`/`PID` hexadecimales, nombres de driver,
-interfaces USB y nombres de archivo de regla). Las notificaciones de escritorio
-se envían mediante D-Bus con `zbus`, sin `notify-send`.
+Todos los comandos externos se lanzan con una lista de argumentos, sin shell
+del sistema. No se usa `sh -c`, `pgrep`, `dbus-send`, `gsettings`, `fc-list`,
+`fc-match`, `curl` ni `notify-send`. Los únicos procesos externos son:
+
+- `udevadm` (`info`, `control --reload-rules`, `trigger` acotado a
+  `input`/`hidraw`/`usb`/`hid`, y `monitor`), con argumentos fijos o validados.
+- `pkexec` para la autenticación polkit; ejecuta el propio binario Rust con
+  `--helper` o `--helper-write-sysfs`.
+- `restorecon` opcional en sistemas SELinux.
+- `lsusb` opcional para detectar power switching por puerto.
+- `stdbuf` opcional para el monitor de udev.
+
+La escritura en sysfs (`authorized`, `disable`) pasa por
+`--helper-write-sysfs`, que solo acepta rutas bajo `/sys/bus/usb/devices/` con
+atributo `authorized` o `disable` y valor `0` o `1`. El escaneo USB, la lectura
+de `/proc/*/comm` para detectar Steam y la escritura de archivos de reglas se
+hacen con `std::fs` en Rust. Las notificaciones de escritorio se envían por
+D-Bus con `zbus`.
 
 La operación privilegiada que requiere varios pasos se concentra en el propio
-binario `udev-rule-generator`, que con `--helper` aplica acciones ya validadas
-(`install`, `remove`, `hid-bind`, `hid-unbind`, `usb-rebind`). La aplicación no
-construye shell en tiempo de ejecución: copia ese binario Rust a un directorio
-temporal privado, los ejecuta con `pkexec` y borra el directorio al terminar.
+binario `udev-rule-generator-gui`, que con `--helper` aplica acciones ya
+validadas (`install`, `remove`, `hid-bind`, `hid-unbind`, `usb-rebind`). La
+aplicación no construye shell en tiempo de ejecución: copia ese binario Rust a
+un directorio temporal privado, lo ejecuta con `pkexec` y borra el directorio
+al terminar.
 
 ## Reportes de seguridad
 

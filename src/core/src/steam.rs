@@ -2,25 +2,42 @@
 //!
 //! Port de `core/steam.py`.
 
+use std::path::Path;
+
 use crate::host::Host;
 
 const STEAM_PROCESSES: &[&str] = &["steam", "steamwebhelper"];
 
-/// Indica si Steam está corriendo de forma nativa.
+fn is_steam_process_name(name: &str) -> bool {
+    let name = name.trim();
+    STEAM_PROCESSES.contains(&name)
+}
+
+/// Indica si Steam está corriendo de forma nativa leyendo `/proc/*/comm`.
 pub fn steam_running(host: &Host) -> bool {
-    for process in STEAM_PROCESSES {
-        let argv = vec![
-            "pgrep".to_string(),
-            "-x".to_string(),
-            (*process).to_string(),
-        ];
-        let Ok(result) = host.run(&argv, None, 10.0, false) else {
+    for entry in host.list_dir(Path::new("/proc")) {
+        if entry.is_empty() || !entry.bytes().all(|byte| byte.is_ascii_digit()) {
             continue;
-        };
-        if result.ok() && !result.stdout.trim().is_empty() {
+        }
+        let comm = Path::new("/proc").join(&entry).join("comm");
+        if let Ok(name) = host.read_text(&comm)
+            && is_steam_process_name(&name)
+        {
             return true;
         }
     }
-
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_steam_process_names() {
+        assert!(is_steam_process_name("steam\n"));
+        assert!(is_steam_process_name("steamwebhelper"));
+        assert!(!is_steam_process_name("steamwebhelper-extra"));
+        assert!(!is_steam_process_name("not-steam"));
+    }
 }

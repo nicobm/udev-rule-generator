@@ -341,7 +341,7 @@ fn install_as_root(host: &Host, files: &FileMap, trigger: &str) -> Result<Instal
     })
 }
 
-const HELPER_NAME: &str = "privileged-helper";
+pub(crate) const HELPER_NAME: &str = "privileged-helper";
 const HELPER_BINARY_NAME: &str = "udev-rule-generator-gui";
 
 /// Devuelve los bytes del binario de la GUI, que también atiende `--helper`.
@@ -378,6 +378,58 @@ pub fn helper_main(args: &[String]) -> i32 {
                 eprintln!("{message}");
             }
             code
+        }
+    }
+}
+
+fn valid_sysfs_target(target: &str) -> bool {
+    let Some(relative) = target.strip_prefix("/sys/bus/usb/devices/") else {
+        return false;
+    };
+    let mut segments = relative.split('/');
+    let Some(attribute) = segments.next_back() else {
+        return false;
+    };
+    if attribute != "authorized" && attribute != "disable" {
+        return false;
+    }
+    let mut count = 0usize;
+    for segment in segments {
+        if segment.is_empty()
+            || segment == "."
+            || segment == ".."
+            || !segment
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
+        {
+            return false;
+        }
+        count += 1;
+    }
+    count > 0
+}
+
+/// Modo interno `--helper-write-sysfs`: escribe un valor 0/1 en un atributo USB validado.
+pub fn helper_write_sysfs_main(args: &[String]) -> i32 {
+    if args.len() != 2 {
+        eprintln!("uso: udev-rule-generator-gui --helper-write-sysfs <ruta> <valor>");
+        return 2;
+    }
+    let target = &args[0];
+    let value = &args[1];
+    if !valid_sysfs_target(target) {
+        eprintln!("ruta sysfs no válida: {target}");
+        return 2;
+    }
+    if value != "0" && value != "1" {
+        eprintln!("valor sysfs no válido: {value}");
+        return 2;
+    }
+    match std::fs::write(target, format!("{value}\n")) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("{error}");
+            1
         }
     }
 }
@@ -1109,6 +1161,25 @@ mod tests {
     #[test]
     fn helper_requires_arguments() {
         assert!(matches!(helper_apply(&[], false), Err((2, _))));
+    }
+
+    #[test]
+    fn validates_sysfs_targets() {
+        assert!(valid_sysfs_target(
+            "/sys/bus/usb/devices/1-2/authorized"
+        ));
+        assert!(valid_sysfs_target(
+            "/sys/bus/usb/devices/usb1/1-0:1.0/usb1-port2/disable"
+        ));
+        for target in [
+            "/etc/passwd",
+            "/sys/bus/usb/devices/../authorized",
+            "/sys/bus/usb/devices/1-2/other",
+            "/sys/bus/usb/devices/1-2//authorized",
+            "/sys/bus/usb/devices/1-2",
+        ] {
+            assert!(!valid_sysfs_target(target), "{target}");
+        }
     }
 
     #[test]

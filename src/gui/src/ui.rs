@@ -119,11 +119,12 @@ impl<'a> Ui<'a> {
         if !self.allow_input {
             return false;
         }
-        if let Some((x, y)) = self.state.click {
-            if self.view.contains(x, y) && rect.contains(x, y) {
-                self.state.click = None;
-                return true;
-            }
+        if let Some((x, y)) = self.state.click
+            && self.view.contains(x, y)
+            && rect.contains(x, y)
+        {
+            self.state.click = None;
+            return true;
         }
         false
     }
@@ -137,6 +138,7 @@ impl<'a> Ui<'a> {
     fn mono(&mut self, x: f32, baseline: f32, text: &str, size: f32, color: Col) {
         self.gfx.draw_mono(x, baseline, text, size, color);
     }
+    #[allow(clippy::too_many_arguments)]
     fn wrap_text(&mut self, x: f32, y: f32, width: f32, text: &str, size: f32, color: Col, bold: bool, line_h: f32) -> f32 {
         let lines = self.gfx.wrap(text, size, bold, width);
         let mut baseline = y + size;
@@ -535,7 +537,7 @@ pub fn render(app: &App, state: &mut UiState, gfx: &mut Gfx) -> Vec<Message> {
         let inner_w = (panel_w - 32.0).max(80.0);
         let mut py = content_top + 12.0 - ui.state.panel_scroll;
         let content_start = py;
-        py = draw_panel_page(&mut ui, app, &page, inner_x, py, inner_w, content_top, content_h);
+        py = draw_panel_page(&mut ui, app, &page, inner_x, py, inner_w);
         let content_height = py - content_start + 12.0;
         let max_panel = (content_height - content_h + 12.0).max(0.0);
         if ui.state.panel_scroll > max_panel {
@@ -890,6 +892,7 @@ fn connection_action(app: &App, vendor_id: &str, product_id: &str, serial: &str,
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_ignored_row(ui: &mut Ui, app: &App, x: f32, y: f32, width: f32, device: &Joystick, record: Option<&KnownDevice>, ignored: bool) -> f32 {
     let card_h = 60.0;
     let card = Rect::new(x, y, width, card_h);
@@ -944,8 +947,6 @@ fn draw_panel_page(
     x: f32,
     mut y: f32,
     width: f32,
-    _content_top: f32,
-    _content_h: f32,
 ) -> f32 {
     match page {
         ContextPage::Menu => {

@@ -20,13 +20,13 @@ zbus.workspace = true
 ab_glyph = "0.2"
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "file_chooser", "settings"] }
 calloop = "0.14"
-calloop-wayland-source = "0.4"
-fontdb = "0.23"
+calloop-wayland-source = { version = "0.4", default-features = false }
+fontdb = { version = "0.23", default-features = false, features = ["std", "fs", "fontconfig"] }
 resvg = { version = "0.45", default-features = false }
 rustix = { version = "1", features = ["std", "fs"] }
 tokio = { version = "1", features = ["rt", "time"] }
 usvg = { version = "0.45", default-features = false }
-wayland-client = "0.31"
-wayland-keyboard = "0.3.3"
-wayland-protocols = { version = "0.32", features = ["client"] }
-tiny-skia = "0.11.4"
+wayland-client = { version = "0.31", default-features = false }
+wayland-keyboard = { version = "0.3.3", default-features = false, features = ["client", "xkb"] }
+wayland-protocols = { version = "0.32", default-features = false, features = ["client"] }
+tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }

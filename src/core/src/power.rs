@@ -89,74 +89,9 @@ fn scan_with_reads(host: &Host, directory: &str) -> Vec<UsbPowerDevice> {
     devices
 }
 
-const USB_SCAN_SCRIPT: &str = r#"
-for dev in "$1"/*; do
-  [ -d "$dev" ] || continue
-  name=${dev##*/}
-  case "$name" in
-    *:*) continue ;;
-    usb*) continue ;;
-  esac
-  [ -r "$dev/idVendor" ] || continue
-  [ -r "$dev/idProduct" ] || continue
-  [ -r "$dev/authorized" ] || continue
-  vendor=$(cat "$dev/idVendor" 2>/dev/null || true)
-  product=$(cat "$dev/idProduct" 2>/dev/null || true)
-  authorized=$(cat "$dev/authorized" 2>/dev/null || true)
-  serial=$(cat "$dev/serial" 2>/dev/null || true)
-  product_name=$(cat "$dev/product" 2>/dev/null || true)
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$name" "$vendor" "$product" "$authorized" "$serial" "$product_name"
-done
-"#;
-
-/// Lee los dispositivos USB y su estado de autorización.
+/// Lee los dispositivos USB y su estado de autorización directamente de sysfs.
 pub fn scan_usb_power(host: &Host, directory: &str) -> Vec<UsbPowerDevice> {
-    let argv = vec![
-        "sh".to_string(),
-        "-c".to_string(),
-        USB_SCAN_SCRIPT.to_string(),
-        "udev-rule-generator".to_string(),
-        directory.to_string(),
-    ];
-    let result = match host.run(&argv, None, 20.0, false) {
-        Ok(result) => result,
-        Err(_) => return scan_with_reads(host, directory),
-    };
-    if !result.ok() {
-        return scan_with_reads(host, directory);
-    }
-
-    let mut devices = Vec::new();
-    for line in result.stdout.lines() {
-        let parts: Vec<&str> = line.splitn(6, '\t').collect();
-        if parts.len() != 6 {
-            continue;
-        }
-        let sysname = parts[0].trim().to_string();
-        let vendor_id = parts[1].trim().to_lowercase();
-        let product_id = parts[2].trim().to_lowercase();
-        let authorized = parts[3].trim();
-        if !patterns::is_usb_sysname(&sysname) {
-            continue;
-        }
-        if !patterns::is_lower_hex4(&vendor_id) || !patterns::is_lower_hex4(&product_id) {
-            continue;
-        }
-        if authorized != "0" && authorized != "1" {
-            continue;
-        }
-        devices.push(UsbPowerDevice {
-            sysname,
-            vendor_id,
-            product_id,
-            serial: parts[4].trim().to_string(),
-            product: parts[5].trim().to_string(),
-            authorized: authorized == "1",
-        });
-    }
-    devices.sort_by(|left, right| left.sysname.cmp(&right.sysname));
-    devices
+    scan_with_reads(host, directory)
 }
 
 /// Busca el dispositivo USB que corresponde a un mando.
@@ -384,22 +319,35 @@ fn write_sysfs(host: &Host, target: &str, value: &str) -> Result<(), String> {
             "No se encontró pkexec. Instalá polkit o ejecutá la aplicación como root."
         ));
     };
+    let helper = crate::privileged::helper_binary()?;
+    let stage = host
+        .stage_files(
+            &crate::FileMap::new(),
+            crate::privileged::HELPER_NAME,
+            &helper,
+        )
+        .map_err(|error| error.message)?;
+    let helper_path = stage.join(crate::privileged::HELPER_NAME);
     let argv = vec![
         pkexec,
-        "sh".to_string(),
-        "-c".to_string(),
-        "printf \"%s\\n\" \"$1\" > \"$2\"".to_string(),
-        "udev-rule-generator".to_string(),
-        value.to_string(),
+        helper_path.to_string_lossy().into_owned(),
+        "--helper-write-sysfs".to_string(),
         target.to_string(),
+        value.to_string(),
     ];
-    let result = host
-        .run(&argv, None, 120.0, false)
-        .map_err(|error| error.message)?;
-    if !result.ok() {
-        return Err(pkexec_error_detail(&result));
-    }
-    Ok(())
+    let result = (|| -> Result<(), String> {
+        host.make_executable(&helper_path)
+            .map_err(|error| error.message)?;
+        let result = host
+            .run(&argv, None, 120.0, false)
+            .map_err(|error| error.message)?;
+        if !result.ok() {
+            return Err(pkexec_error_detail(&result));
+        }
+        Ok(())
+    })();
+    host.cleanup_stage(&stage);
+    result
 }
 
 /// Conecta o desconecta el puerto USB que contiene al dispositivo.
@@ -496,6 +444,29 @@ mod tests {
                 .map(|device| device.sysname),
             Some("1-3".to_string())
         );
+    }
+
+    #[test]
+    fn scans_usb_sysfs_without_shell() {
+        let directory = crate::test_support::tempdir().expect("tempdir");
+        let device = directory.path().join("1-2");
+        std::fs::create_dir(&device).expect("device dir");
+        std::fs::write(device.join("idVendor"), "045e\n").expect("vendor");
+        std::fs::write(device.join("idProduct"), "0b13\n").expect("product");
+        std::fs::write(device.join("authorized"), "1\n").expect("authorized");
+        std::fs::write(device.join("serial"), "ABC\n").expect("serial");
+        std::fs::write(device.join("product"), "Xbox Pad\n").expect("product name");
+        std::fs::create_dir(directory.path().join("usb1")).expect("root hub dir");
+        std::fs::create_dir(directory.path().join("1-2:1.0")).expect("interface dir");
+        let host = Host::system();
+        let devices = scan_usb_power(&host, &directory.path().to_string_lossy());
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].sysname, "1-2");
+        assert_eq!(devices[0].vendor_id, "045e");
+        assert_eq!(devices[0].product_id, "0b13");
+        assert_eq!(devices[0].serial, "ABC");
+        assert_eq!(devices[0].product, "Xbox Pad");
+        assert!(devices[0].authorized);
     }
 
     #[test]

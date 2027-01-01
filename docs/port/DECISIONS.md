@@ -138,3 +138,37 @@ portapeles del portal, notificaciones D-Bus, temas y pruebas lógicas; el
 binario enlaza solo `libc`/`libm`/`libgcc_s` y el teclado no necesita
 `libxkbcommon`. Se eliminaron `src/gui/build.rs`, `.cargo/config.toml` y la
 dependencia de `pkg-config`.
+
+
+## ADR-009: Dependencias no-Rust mínimas y sin shell en runtime
+
+Status: accepted (2027-01-01)
+
+Context: el workspace ya usaba un backend Wayland `rs` puro y render CPU, pero
+quedaban procesos externos evitables (`sh -c` para escanear sysfs USB, `sh -c`
+bajo `pkexec` para escribir sysfs y `pgrep` para detectar Steam), la feature
+`memmap` de `fontdb` arrastraba `memmap2`, y `target/` conservaba un binario
+release obsoleto que enlazaba `libxkbcommon`.
+
+Decision:
+
+- `scan_usb_power` lee sysfs directamente con `std::fs`; `write_sysfs` usa
+  `pkexec` con el helper Rust propio `--helper-write-sysfs`, que valida que la
+  ruta sea un atributo `authorized`/`disable` bajo `/sys/bus/usb/devices/` y
+  que el valor sea `0` o `1`; `steam_running` lee `/proc/*/comm`.
+- Se desactiva `memmap` en `fontdb` y se marcan `default-features = false` en
+  los crates Wayland/teclado y `tiny-skia` (aunque `resvg` sigue activando
+  `png` de `tiny-skia`, que es Rust puro).
+- Se mantienen `udevadm`, `pkexec`, `restorecon` opcional, `lsusb` opcional y
+  `stdbuf` opcional, documentados en `docs/port/DEPENDENCIES.md`.
+- `cc` y `pkg-config` siguen en el grafo activo como build-dependencies de
+  `wayland-backend`/`wayland-sys`, pero sus features C (`log`, `client`,
+  `server`, `dlopen`, etc.) están desactivadas y el build no ejecuta C ni
+  `pkg-config`.
+- El binario release enlaza solo `libc`, `libm`, `libgcc_s` y `ld-linux`; no
+  hay `vendor/` ni `[patch]` local.
+
+Consequences: se reducen dependencias y procesos externos sin `unsafe` ni
+vendoring. El runtime sigue dependiendo de utilidades del sistema para udev,
+polkit, SELinux y (opcionalmente) USB; el plan de esfuerzo alto para eliminar
+esas dependencias y `cc`/`pkg-config` está en `DEPENDENCIES.md`.
